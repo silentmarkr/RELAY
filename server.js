@@ -16126,6 +16126,41 @@ app.post(APP_SUPPORT_TICKET_PATH,
             client.release();
         }
     });
+// PUBLIC: Inbox ng app para sa mga sagot ng developer. Binabasa ang status + Reply (admin_note) na sinave mo sa
+// /relay/admin/tickets.html para sa mga bug report ng APP NA IYON at ng DEVICE NA IYON lang (installation_id = app:<appId>:<deviceId>).
+// Walang key (tulad ng POST sa itaas): ang random na device id ng app ang nagsisilbing hawakan, kaya limitado ang rate at walang
+// ibinabalik na kahit anong data ng ibang device. Hindi ibinabalik ang mga larawan, diagnostics o contact.
+app.get(APP_SUPPORT_TICKET_PATH + '/status',
+    rateLimit('app-support-status-ip', 240, 60 * 60 * 1000),
+    rateLimit('app-support-status-device', 120, 60 * 60 * 1000, (req) => req.query?.deviceId),
+    async (req, res) => {
+        res.set('Cache-Control', 'no-store');
+        if (!pgPoolDevices) return res.status(503).json({ success: false, code: 'UNAVAILABLE', message: 'Support service is not available right now.' });
+        const appId = String(req.query?.appId || '').trim();
+        const deviceId = String(req.query?.deviceId || '').trim();
+        if (!/^[a-z0-9_]{1,40}$/.test(appId)) return res.status(400).json({ success: false, code: 'BAD_APP', message: 'Unknown app.' });
+        if (!/^[A-Za-z0-9_-]{8,64}$/.test(deviceId)) return res.status(400).json({ success: false, code: 'BAD_DEVICE', message: 'Invalid device id.' });
+        try {
+            const r = await queryWithRetry(pgPoolDevices,
+                `SELECT local_ticket_id, subject, LEFT(message, 300) AS message, status, admin_note, created_at, updated_at
+                 FROM relay_support_tickets
+                 WHERE installation_id = $1 AND app_id = $2
+                 ORDER BY received_at DESC, id DESC LIMIT 20`,
+                [`app:${appId}:${deviceId}`, appId]);
+            return res.json({ success: true, tickets: r.rows.map((row) => ({
+                localTicketId: row.local_ticket_id,
+                subject: row.subject || '',
+                message: row.message || '',
+                status: row.status,
+                adminNote: row.admin_note || '',
+                createdAt: row.created_at,
+                updatedAt: row.updated_at
+            })) });
+        } catch (err) {
+            console.error('⚠️ RELAY app support-ticket status error:', err.message);
+            return res.status(503).json({ success: false, code: 'UNAVAILABLE', message: 'Support service temporarily unavailable.' });
+        }
+    });
 app.get('/relay/admin/api/support-desk', requireAdminKey, (req, res) => {
     res.json({ success: true, supportDesk: SUPPORT_DESK });
 });

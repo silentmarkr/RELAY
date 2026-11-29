@@ -206,7 +206,7 @@ function renderTicket(t) {
     ${diag ? `<details><summary>Diagnostics</summary>${diag}</details>` : ''}
     <div class="controls">
       <select class="js-status">${options}</select>
-      <textarea class="js-note" maxlength="2000" placeholder="Reply / note shown to the store admin">${escapeHtml(t.adminNote || '')}</textarea>
+      <textarea class="js-note" maxlength="2000" placeholder="${t.appId ? 'Reply shown in the app\'s Inbox (e.g. ShiftPay)' : 'Reply / note shown to the store admin'}">${escapeHtml(t.adminNote || '')}</textarea>
       <button class="btn btn-save js-save">Save</button>
       <button class="btn btn-del js-del">Delete</button>
     </div>
