@@ -44,6 +44,12 @@
   .badge.in_progress { border-color: var(--border-soft); background: var(--accent-soft); color: var(--accent); }
   .badge.resolved { border-color: var(--green-line); background: var(--green-bg); color: var(--green); }
   .badge.closed { color: var(--muted-dim); }
+  .badge.app { border-color: var(--green-line); background: var(--green-bg); color: var(--green); margin-right: 6px; }
+  .shots { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+  .shots a { display: block; border: 1.5px solid var(--border); border-radius: var(--radius); overflow: hidden; background: var(--bg-raise); }
+  .shots img { display: block; max-width: 220px; max-height: 300px; }
+  .shots .shot-note { color: var(--muted); font-size: .8rem; padding: 14px; }
+  .btn-shots { margin-top: 10px; }
   details { margin-top: 10px; }
   summary { cursor: pointer; color: var(--muted); font-size: .82rem; }
   .transcript-line { margin-top: 6px; font-size: .84rem; white-space: pre-wrap; word-break: break-word; }
@@ -88,7 +94,7 @@
   <div class="topbar">
     <div>
       <div class="topbar-title">🎫 Support Tickets</div>
-      <div class="topbar-sub">Tickets sent from OmniPOS installations (Help &rarr; Omni AI &rarr; Support Ticket)</div>
+      <div class="topbar-sub">OmniPOS tickets (Help &rarr; Omni AI &rarr; Support Ticket) and bug reports from companion apps such as ShiftPay (with photos)</div>
     </div>
     <div class="topbar-actions" style="display:flex;gap:8px;">
       <button class="icon-btn" onclick="window.location.href='index.html#home'">← Home</button>
@@ -102,6 +108,8 @@
       new tickets on the device and send nothing to RELAY. Installations learn the desk state the next time they refresh from RELAY
       (at startup, about every 30 minutes, or when the store admin opens the ticket list). Replies you save here are fetched by an
       installation only when something has changed for it, even if the desk is closed by then.
+      Bug reports from companion apps (green app badge, e.g. ShiftPay) are NOT affected by the desk switch: they always arrive here,
+      and any photos the user attached open with the &ldquo;View photos&rdquo; button.
     </p>
     <div class="desk-card" id="deskCard">
       <div class="desk-row">
@@ -180,15 +188,20 @@ function renderTicket(t) {
   const received = t.receivedAt ? new Date(t.receivedAt).toLocaleString() : '';
   const store = t.storeName ? `<span class="ent-name">${escapeHtml(t.storeName)}</span> • ` : '';
   const transcript = (t.transcript || []).map(l => `<div class="transcript-line"><b>${l.role === 'assistant' ? 'Omni AI' : 'User'}:</b> ${escapeHtml(l.text)}</div>`).join('');
+  const imgs = (t.images || []);
+  const shots = imgs.length ? `<button class="btn btn-shots js-shots">📎 View photos (${imgs.length})</button><div class="shots js-shot-box"></div>` : '';
+  const appBadge = t.appId ? `<span class="badge app">${escapeHtml(t.storeName || t.appId)}</span>` : '';
+  const contact = t.contact ? ` • contact: ${escapeHtml(t.contact)}` : '';
   const diag = t.diagnostics ? `<pre class="diag">${escapeHtml(JSON.stringify(t.diagnostics, null, 2))}</pre>` : '';
   const options = Object.keys(STATUS_LABELS).map(k => `<option value="${k}"${t.status === k ? ' selected' : ''}>${STATUS_LABELS[k]}</option>`).join('');
   return `<div class="ticket" data-id="${t.id}">
     <div class="ticket-head">
-      <div class="ticket-subject">${escapeHtml(t.subject)}</div>
+      <div class="ticket-subject">${appBadge}${escapeHtml(t.subject)}</div>
       <span class="badge ${escapeHtml(t.status)}">${escapeHtml(STATUS_LABELS[t.status] || t.status)}</span>${d ? ' <span class="badge">unsaved</span>' : ''}
     </div>
-    <div class="ticket-meta">${store}${escapeHtml(t.username || 'Unknown user')} • created ${escapeHtml(created)} • received ${escapeHtml(received)}<br>Installation: ${escapeHtml(t.installationId)}</div>
+    <div class="ticket-meta">${t.appId ? '' : store}${t.appId ? '' : escapeHtml(t.username || 'Unknown user')}${t.appId ? 'App user' : ''}${contact} • created ${escapeHtml(created)} • received ${escapeHtml(received)}<br>Installation: ${escapeHtml(t.installationId)}</div>
     ${t.message ? `<div class="ticket-msg">${escapeHtml(t.message)}</div>` : ''}
+    ${shots}
     ${transcript ? `<details><summary>AI conversation (${(t.transcript || []).length})</summary>${transcript}</details>` : ''}
     ${diag ? `<details><summary>Diagnostics</summary>${diag}</details>` : ''}
     <div class="controls">
@@ -199,9 +212,33 @@ function renderTicket(t) {
     </div>
   </div>`;
 }
+// Ang larawan ay nangangailangan ng admin key (header), kaya hindi puwede ang <img src>: kinukuha gamit ang fetch -> blob URL.
+const shotUrls = [];
+async function showShots(card, ticket, btn) {
+  const box = card.querySelector('.js-shot-box');
+  btn.disabled = true;
+  box.innerHTML = '<div class="shot-note">Loading photos…</div>';
+  try {
+    const parts = [];
+    for (const im of ticket.images) {
+      const res = await fetch(`/relay/admin/api/support-tickets/${encodeURIComponent(ticket.id)}/images/${encodeURIComponent(im.id)}`, { headers: { 'x-relay-admin-key': adminKey } });
+      if (res.status === 403) { logout(); return; }
+      if (!res.ok) throw new Error(`Photo failed to load (${res.status})`);
+      const url = URL.createObjectURL(await res.blob());
+      shotUrls.push(url);
+      parts.push(`<a href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="Screenshot ${parts.length + 1} (${Math.round(im.size / 1024)} KB)"></a>`);
+    }
+    box.innerHTML = parts.join('');
+    btn.textContent = '📎 Photos shown (click a photo to open it full size)';
+  } catch (e) {
+    box.innerHTML = '';
+    btn.disabled = false;
+    toast(e.message || 'Could not load the photos.', 'error');
+  }
+}
 function matchesSearch(t) {
   if (!searchTerm) return true;
-  const hay = [t.storeName, t.username, t.subject, t.message, t.installationId].join(' ').toLowerCase();
+  const hay = [t.storeName, t.username, t.contact, t.subject, t.message, t.installationId].join(' ').toLowerCase();
   return hay.includes(searchTerm);
 }
 function hasUnsavedEdits() { return Object.keys(drafts).length > 0; }
@@ -212,6 +249,7 @@ function renderList() {
   const list = document.getElementById('ticketList');
   const rows = data.tickets.filter(matchesSearch);
   if (!rows.length) { list.innerHTML = '<div class="empty">No tickets here.</div>'; return; }
+  shotUrls.splice(0).forEach(u => URL.revokeObjectURL(u));
   list.innerHTML = rows.map(renderTicket).join('');
   list.querySelectorAll('.ticket').forEach(card => {
     const id = card.dataset.id;
@@ -224,6 +262,8 @@ function renderList() {
     };
     statusEl.addEventListener('change', markDirty);
     noteEl.addEventListener('input', markDirty);
+    const shotsBtn = card.querySelector('.js-shots');
+    if (shotsBtn) shotsBtn.addEventListener('click', () => showShots(card, original, shotsBtn));
     card.querySelector('.js-save').addEventListener('click', async () => {
       try {
         await api(`/relay/admin/api/support-tickets/${encodeURIComponent(id)}/update`, {
@@ -267,7 +307,7 @@ async function loadTickets() {
 document.getElementById('searchInput').addEventListener('input', (e) => { searchTerm = e.target.value.trim().toLowerCase(); renderList(); });
 // Auto-refresh every 60s, but never while the admin is typing / has unsaved edits.
 setInterval(() => {
-  if (!adminKey || document.hidden || hasUnsavedEdits()) return;
+  if (!adminKey || document.hidden || hasUnsavedEdits() || shotUrls.length) return; // huwag isara ang mga binuksang larawan
   const ae = document.activeElement;
   if (ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.tagName === 'INPUT')) return;
   loadTickets().catch(() => {});

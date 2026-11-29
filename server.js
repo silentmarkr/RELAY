@@ -787,6 +787,23 @@ async function ensureDeviceLicenseSchema() {
         CREATE INDEX IF NOT EXISTS idx_relay_support_tickets_installation_updated
         ON relay_support_tickets (installation_id, updated_at DESC);
     `);
+    // Public "Report a bug" mula sa mga companion app (ShiftPay, atbp.): kapareho ring inbox. app_id ay NULL para sa OMNIPOS.
+    await pgPoolDevices.query(`ALTER TABLE relay_support_tickets ADD COLUMN IF NOT EXISTS app_id TEXT;`);
+    await pgPoolDevices.query(`ALTER TABLE relay_support_tickets ADD COLUMN IF NOT EXISTS contact TEXT;`);
+    await pgPoolDevices.query(`
+        CREATE TABLE IF NOT EXISTS relay_support_ticket_images (
+            id         BIGSERIAL PRIMARY KEY,
+            ticket_id  BIGINT NOT NULL REFERENCES relay_support_tickets(id) ON DELETE CASCADE,
+            mime       TEXT NOT NULL,
+            size       INTEGER NOT NULL,
+            data       BYTEA NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+    `);
+    await pgPoolDevices.query(`
+        CREATE INDEX IF NOT EXISTS idx_relay_support_ticket_images_ticket
+        ON relay_support_ticket_images (ticket_id);
+    `);
     console.log('✅ AI credit schema ready (usage + requests + editable settings) — RELAY ang authoritative source.');
 }
 // ===================================================================
@@ -1132,6 +1149,9 @@ const DRAGONPAY_WEBHOOK_PATH = '/relay/webhooks/dragonpay';
 const AI_ASSISTANT_PROXY_PATH = '/relay/ai-assistant/complete';
 const defaultJsonParser = express.json({ limit: '2mb' });
 const aiAssistantJsonParser = express.json({ limit: '32mb' }); // BAGO: maraming larawan kada tanong (hanggang 4)
+// Public "Report a bug" ng mga app: hanggang 3 screenshot (naka-compress na ng app, bawat isa <= 900 KB) sa loob ng JSON.
+const APP_SUPPORT_TICKET_PATH = '/relay/public/app-support-ticket';
+const appSupportJsonParser = express.json({ limit: '5mb' });
 const cloudBackupChunkRawParser = express.raw({ type: '*/*', limit: '6mb' });
 // SEGMENTED (streaming) cloud backup: bawat segment ay gzip ng ~4 MB JSON lang, kaya maliit ang hawak ng RELAY sa memorya kada request.
 const CLOUD_BACKUP_V2_SEGMENT_PATH = '/relay/cloud-backup/v2/segment';
@@ -1146,6 +1166,9 @@ app.use((req, res, next) => {
     if (req.path === AI_ASSISTANT_PROXY_PATH) {
         return aiAssistantJsonParser(req, res, next);
     }
+    if (req.path === APP_SUPPORT_TICKET_PATH) {
+        return appSupportJsonParser(req, res, next);
+    }
     if (req.path === PAYMONGO_WEBHOOK_PATH || req.path === STRIPE_WEBHOOK_PATH || req.path === DRAGONPAY_WEBHOOK_PATH) {
         return next();
     }
@@ -1156,9 +1179,12 @@ app.use((err, req, res, next) => {
         return res.status(413).json({
             success: false,
             payloadTooLarge: true,
+            code: 'PAYLOAD_TOO_LARGE',
             message: (req.path === CLOUD_BACKUP_UPLOAD_CHUNK_PATH || req.path === CLOUD_BACKUP_V2_SEGMENT_PATH)
                 ? 'A cloud backup chunk was larger than expected — this should not normally happen. Please try syncing again.'
-                : 'Masyadong malaki ang request (lumagpas sa 2mb limit).'
+                : (req.path === APP_SUPPORT_TICKET_PATH
+                    ? 'The photos are too large. Attach fewer or smaller photos.'
+                    : 'Masyadong malaki ang request (lumagpas sa 2mb limit).')
         });
     }
     return next(err);
@@ -16026,6 +16052,80 @@ app.get('/relay/support-tickets/status', requireApiKey, requireAllowedDevice, ra
         return res.status(503).json({ success: false, message: 'Support ticket service temporarily unavailable.' });
     }
 });
+// -------------------------------------------------------------------
+// PUBLIC "Report a bug" ng mga companion app (ShiftPay, atbp.)
+// -------------------------------------------------------------------
+// Walang API key / registered device ang mga app na ito (tulad ng /relay/public/app-update at /relay/public/taiwan-rules),
+// kaya: mahigpit na validation (app-support.js), rate limit kada IP at kada device id, at limitadong laki. Pumapasok sa
+// PAREHONG inbox ng OMNIPOS tickets (relay_support_tickets) — nakikilala sa app_id; ang mga screenshot ay nasa
+// relay_support_ticket_images at nakikita lang sa admin page (admin key). HINDI ito sumusunod sa Support Desk ON/OFF
+// switch: ang switch na iyon ay para sa live na OMNIPOS support; ang bug report ay inbox lang na binabasa mo kung kailan mo gusto.
+const appSupport = require('./app-support');
+const APP_SUPPORT_NAMES = { shiftpay: 'ShiftPay' };
+const APP_SUPPORT_MAX_TICKETS_TOTAL = 1000;
+const APP_SUPPORT_MAX_IMAGE_BYTES_TOTAL = 200 * 1024 * 1024; // lampas dito, binubura ang pinakaluma
+app.post(APP_SUPPORT_TICKET_PATH,
+    rateLimit('app-support-ip', 20, 60 * 60 * 1000),
+    rateLimit('app-support-device', 8, 60 * 60 * 1000, (req) => req.body?.deviceId),
+    async (req, res) => {
+        if (!pgPoolDevices) return res.status(503).json({ success: false, code: 'UNAVAILABLE', message: 'Support service is not available right now.' });
+        const parsed = appSupport.parseAppTicket(req.body);
+        if (!parsed.ok) return res.status(parsed.status).json({ success: false, code: parsed.code, message: parsed.message });
+        const { appId, deviceId, ticket, images } = parsed;
+        const installationId = `app:${appId}:${deviceId}`;
+        const appName = APP_SUPPORT_NAMES[appId] || appId;
+        const client = await pgPoolDevices.connect().catch(() => null);
+        if (!client) return res.status(503).json({ success: false, code: 'UNAVAILABLE', message: 'Support service temporarily unavailable.' });
+        try {
+            await client.query('BEGIN');
+            const ins = await client.query(
+                `INSERT INTO relay_support_tickets
+                    (installation_id, local_ticket_id, store_name, username, subject, message, transcript, diagnostics, created_at, app_id, contact)
+                 VALUES ($1, $2, $3, NULL, $4, $5, '[]'::jsonb, $6::jsonb, $7, $8, $9)
+                 ON CONFLICT (installation_id, local_ticket_id) DO NOTHING
+                 RETURNING id`,
+                [installationId, ticket.id, appName, ticket.subject, ticket.message,
+                 ticket.diagnostics ? JSON.stringify(ticket.diagnostics) : null, ticket.createdAt.toISOString(), appId, ticket.contact]);
+            const created = ins.rows.length > 0;
+            if (created) {
+                for (const img of images) {
+                    await client.query(
+                        `INSERT INTO relay_support_ticket_images (ticket_id, mime, size, data) VALUES ($1, $2, $3, $4)`,
+                        [ins.rows[0].id, img.mime, img.buffer.length, img.buffer]);
+                }
+                // Hindi lumalaki nang walang hanggan kahit may pekeng device id: panatilihin lang ang pinakabagong app tickets.
+                await client.query(
+                    `DELETE FROM relay_support_tickets
+                     WHERE app_id IS NOT NULL
+                       AND id NOT IN (SELECT id FROM relay_support_tickets WHERE app_id IS NOT NULL ORDER BY received_at DESC, id DESC LIMIT $1)`,
+                    [APP_SUPPORT_MAX_TICKETS_TOTAL]);
+                // Limit din sa kabuuang laki ng mga larawan (para hindi lumaki ang database kahit may spam).
+                await client.query(
+                    `DELETE FROM relay_support_tickets WHERE id IN (
+                        SELECT id FROM (
+                            SELECT t.id, SUM(i.size) OVER (ORDER BY t.received_at DESC, t.id DESC, i.id) AS running
+                            FROM relay_support_tickets t JOIN relay_support_ticket_images i ON i.ticket_id = t.id
+                            WHERE t.app_id IS NOT NULL
+                        ) x WHERE x.running > $1)`,
+                    [APP_SUPPORT_MAX_IMAGE_BYTES_TOTAL]);
+            }
+            await client.query('COMMIT');
+            if (created) {
+                invalidateSupportSeq(installationId);
+                // Walang logActivity dito: anonymous ang endpoint, kaya mapupuno ng spam ang shared activity log.
+                const notifyText = `🐞 New ${appName} bug report\nSubject: ${ticket.subject}${images.length ? `\nPhotos: ${images.length}` : ''}`;
+                try { Promise.resolve(sendSlackNotification(notifyText)).catch(() => {}); } catch (_) {}
+                try { Promise.resolve(sendTelegramNotification(notifyText)).catch(() => {}); } catch (_) {}
+            }
+            return res.json({ success: true, created });
+        } catch (err) {
+            try { await client.query('ROLLBACK'); } catch (_) {}
+            console.error('⚠️ RELAY app support-ticket error:', err.message);
+            return res.status(503).json({ success: false, code: 'UNAVAILABLE', message: 'Support service temporarily unavailable.' });
+        } finally {
+            client.release();
+        }
+    });
 app.get('/relay/admin/api/support-desk', requireAdminKey, (req, res) => {
     res.json({ success: true, supportDesk: SUPPORT_DESK });
 });
@@ -16051,9 +16151,11 @@ app.get('/relay/admin/api/support-tickets', requireAdminKey, async (req, res) =>
     const params = where ? [limit, status] : [limit];
     try {
         const r = await queryWithRetry(pgPoolDevices,
-            `SELECT id, installation_id, local_ticket_id, store_name, username, subject, message, transcript, diagnostics,
-                    status, admin_note, created_at, received_at, updated_at
-             FROM relay_support_tickets ${where} ORDER BY received_at DESC, id DESC LIMIT $1`,
+            `SELECT t.id, t.installation_id, t.local_ticket_id, t.store_name, t.username, t.subject, t.message, t.transcript, t.diagnostics,
+                    t.status, t.admin_note, t.created_at, t.received_at, t.updated_at, t.app_id, t.contact,
+                    COALESCE((SELECT json_agg(json_build_object('id', i.id, 'mime', i.mime, 'size', i.size) ORDER BY i.id)
+                              FROM relay_support_ticket_images i WHERE i.ticket_id = t.id), '[]'::json) AS images
+             FROM relay_support_tickets t ${where.replace('status', 't.status')} ORDER BY t.received_at DESC, t.id DESC LIMIT $1`,
             params);
         const counts = await queryWithRetry(pgPoolDevices, `SELECT status, COUNT(*)::int AS n FROM relay_support_tickets GROUP BY status`);
         const countMap = { open: 0, in_progress: 0, resolved: 0, closed: 0 };
@@ -16068,6 +16170,9 @@ app.get('/relay/admin/api/support-tickets', requireAdminKey, async (req, res) =>
             message: row.message,
             transcript: Array.isArray(row.transcript) ? row.transcript : [],
             diagnostics: row.diagnostics || null,
+            appId: row.app_id || null,
+            contact: row.contact || null,
+            images: Array.isArray(row.images) ? row.images.map((im) => ({ id: Number(im.id), mime: im.mime, size: Number(im.size) })) : [],
             status: row.status,
             adminNote: row.admin_note || '',
             createdAt: row.created_at,
@@ -16077,6 +16182,28 @@ app.get('/relay/admin/api/support-tickets', requireAdminKey, async (req, res) =>
     } catch (err) {
         console.error('⚠️ RELAY admin support-tickets list error:', err.message);
         return res.status(503).json({ success: false, message: 'Could not load support tickets.' });
+    }
+});
+// Screenshot ng isang ticket (admin lang). Ang Content-Type ay mula sa nakaimbak na, na-verify nang uri (JPEG/PNG/WebP).
+app.get('/relay/admin/api/support-tickets/:id/images/:imageId', requireAdminKey, async (req, res) => {
+    if (!pgPoolDevices) return res.status(503).json({ success: false, message: 'Devices/License database is not configured.' });
+    const id = parseInt(req.params.id, 10);
+    const imageId = parseInt(req.params.imageId, 10);
+    if (!Number.isFinite(id) || id <= 0 || !Number.isFinite(imageId) || imageId <= 0) return res.status(400).json({ success: false, message: 'Invalid id.' });
+    try {
+        const r = await queryWithRetry(pgPoolDevices,
+            `SELECT mime, data FROM relay_support_ticket_images WHERE id = $1 AND ticket_id = $2`, [imageId, id]);
+        if (!r.rows.length) return res.status(404).json({ success: false, message: 'Photo not found.' });
+        res.set({
+            'Content-Type': ['image/jpeg', 'image/png', 'image/webp'].includes(r.rows[0].mime) ? r.rows[0].mime : 'application/octet-stream',
+            'X-Content-Type-Options': 'nosniff',
+            'Content-Security-Policy': "default-src 'none'; sandbox",
+            'Cache-Control': 'private, max-age=300'
+        });
+        return res.send(r.rows[0].data);
+    } catch (err) {
+        console.error('⚠️ RELAY admin support-ticket image error:', err.message);
+        return res.status(503).json({ success: false, message: 'Could not load the photo.' });
     }
 });
 app.post('/relay/admin/api/support-tickets/:id/update', requireAdminKey, async (req, res) => {
