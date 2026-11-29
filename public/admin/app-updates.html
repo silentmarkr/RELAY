@@ -50,27 +50,54 @@ button:disabled{opacity:.5;cursor:not-allowed}
   const mb=n=>(n>=1048576?(n/1048576).toFixed(2)+' MB':Math.max(1,Math.round(n/1024))+' KB');
   const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let storageInfo='';
+  function dlHtml(a){
+    const d=a.downloads||{total:0,share:0,app:0,current:0,lastAt:0};
+    if(!d.total)return '<p class="small">📥 Wala pang download.</p>';
+    return '<p class="small">📥 Downloads: <b>'+esc(d.total)+'</b> kabuuan'+(a.current?' · <b>'+esc(d.current)+'</b> sa v'+esc(a.current.versionName):'')
+      +' · share link '+esc(d.share)+' · sa loob ng app '+esc(d.app)+' · huli: '+esc(new Date(d.lastAt).toLocaleString())+' <button class="rst">↺ I-reset</button></p>';
+  }
   function cardHtml(a){
     const cur=a.current;
     const curTxt=cur?('Kasalukuyang nasa RELAY: <b>'+esc(cur.versionName)+'</b> (versionCode '+esc(cur.versionCode)+') · '+mb(cur.size)+' · '+esc(new Date(cur.uploadedAt).toLocaleString())+'<br>SHA-256: <span class="mono">'+esc(cur.sha256)+'</span>'):'Wala pang naka-upload na APK.';
     return '<section class="card" data-app="'+esc(a.id)+'"><h2>'+esc(a.label)+' <span class="badge">'+(cur?'v'+esc(cur.versionName):'wala pa')+'</span></h2>'
-      +'<p class="small">Package: <span class="mono">'+esc(a.packageName)+'</span> · file name sa app: <span class="mono">'+esc(a.fileName)+'</span></p>'
+      +'<p class="small">Package: '+(a.packageName?'<span class="mono">'+esc(a.packageName)+'</span>':'<i>kusang babasahin at ila-lock sa unang upload</i>')+' · file name: <span class="mono">'+esc(a.fileName)+'</span></p>'
       +'<p class="small cur">'+curTxt+'</p>'
+      +dlHtml(a)
       +(a.shareUrl?('<div class="share"><div class="small">🔗 Share link (page para sa download):</div><div class="mono">'+esc(a.shareUrl)+'</div>'
         +'<div style="margin:6px 0"><button class="copy" data-url="'+esc(a.shareUrl)+'">📋 Kopyahin ang link</button> <button class="copy" data-url="'+esc(a.directUrl)+'">⬇️ Kopyahin ang direct .apk link</button> <a href="'+esc(a.shareUrl)+'" target="_blank" rel="noopener">Buksan</a></div></div>'):'<p class="small">Magkakaroon ng share link pagkatapos mag-upload ng APK.</p>')
+      +(a.shareUrl?('<div class="small" style="margin-bottom:8px">🔄 Update check (para sa app mismo): <span class="mono">'+esc(a.shareUrl.replace('/relay/get/'+a.id,'/relay/public/app-update/latest?app='+a.id))+'</span></div>'):'')
       +'<label class="field">APK file<input class="file" type="file" accept=".apk,application/vnd.android.package-archive"></label>'
-      +'<div style="margin-top:10px"><button class="primary up">⬆️ I-upload at ilathala</button> <button class="del"'+(cur?'':' disabled')+'>🗑 Alisin ang update</button></div>'
+      +'<div style="margin-top:10px"><button class="primary up">⬆️ I-upload at ilathala</button> <button class="del"'+(cur?'':' disabled')+'>🗑 Alisin ang update</button>'+(a.custom?' <button class="delc">❌ Burahin ang container</button>':'')+'</div>'
       +'<p class="small prog"></p></section>';
   }
   function render(j){
     storageInfo='Storage: '+j.storage+' · hanggang '+j.maxMb+' MB bawat APK';
     $('store').textContent=storageInfo;
-    const nat=j.apps.filter(a=>a.group==='native'), comp=j.apps.filter(a=>a.group==='companion'), other=j.apps.filter(a=>a.group!=='companion'&&a.group!=='native');
+    const nat=j.apps.filter(a=>a.group==='native'), comp=j.apps.filter(a=>a.group==='companion'), other=j.apps.filter(a=>a.group!=='companion'&&a.group!=='native'&&a.group!=='custom'), custom=j.apps.filter(a=>a.group==='custom');
     $('apps').innerHTML=(nat.length?'<h2 style="margin-top:20px">OmniPOS Native app (Launcher)</h2><p class="small">Ito ang mismong OmniPOS app. Kapag may mas mataas na versionCode dito, makikita ng mga phone ang update sa Settings → Update this app (at awtomatikong na-che-check kapag binuksan ang app).</p>'+nat.map(cardHtml).join(''):'')
       +'<h2 style="margin-top:20px">OmniPOS companion apps</h2>'+comp.map(cardHtml).join('')
-      +(other.length?'<h2 style="margin-top:20px">Iba pang app</h2>'+other.map(cardHtml).join(''):'');
-    document.querySelectorAll('#apps .card').forEach(card=>{
+      +(other.length?'<h2 style="margin-top:20px">Iba pang app</h2>'+other.map(cardHtml).join(''):'')
+      +'<h2 style="margin-top:20px">Mga sarili kong app (containers)</h2><p class="small">Gumawa ng container para sa kahit anong app: pangalan lang ang kailangan. Pag-upload mo ng APK, kusang nababasa ang package at version, at agad may <b>update check</b> at <b>share link</b> ito, gaya ng iba.</p>'
+      +'<section class="card"><h2>➕ Bagong container</h2><label class="field">Pangalan ng app<input id="newLabel" type="text" maxlength="60" placeholder="hal. Family Remittance Tracker"></label>'
+      +'<div style="margin-top:10px"><button class="primary" id="newBtn">Gumawa ng container</button></div></section>'
+      +custom.map(cardHtml).join('');
+    $('newBtn').onclick=async()=>{
+      const label=$('newLabel').value.trim();
+      if(label.length<2){say('Maglagay ng pangalan ng app.',true);return}
+      try{await api('/relay/admin/api/app-updates/containers','POST',{label});say('Nagawa ang container. I-upload na ang APK sa ilalim.');await load()}catch(e){say(e.message,true)}
+    };
+    document.querySelectorAll('#apps .card[data-app]').forEach(card=>{
       const id=card.getAttribute('data-app');
+      const rs=card.querySelector('.rst');
+      if(rs)rs.onclick=async()=>{
+        if(!confirm('I-reset sa 0 ang bilang ng download ng app na ito?'))return;
+        try{await api('/relay/admin/api/app-updates/downloads/reset','POST',{app:id});say('Na-reset ang bilang.');await load()}catch(e){say(e.message,true)}
+      };
+      const dc=card.querySelector('.delc');
+      if(dc)dc.onclick=async()=>{
+        if(!confirm('Burahin ang container na ito at ang APK nito? Mawawala ang share link at update check.'))return;
+        try{await api('/relay/admin/api/app-updates/containers/delete','POST',{app:id});say('Nabura ang container.');await load()}catch(e){say(e.message,true)}
+      };
       card.querySelector('.up').onclick=()=>upload(card,id);
       card.querySelector('.del').onclick=()=>remove(id,card);
       card.querySelectorAll('.copy').forEach(b=>{b.onclick=async()=>{

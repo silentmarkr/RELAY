@@ -10313,9 +10313,102 @@ async function loadAppUpdateMeta() {
     try { return JSON.parse(readStateFileSync(path.join(APP_UPDATE_DIR, 'meta.json'))); } catch (e) { return {}; }
 }
 async function saveAppUpdateMeta(meta) {
-    if (appUpdatePool() || redisClient) { setPersistentJSON('app-updates', meta); return; }
+    if (appUpdatePool() || redisClient) { setPersistentJSON('app-updates', meta); await flushPersistentWrites(5000); return; }
     fs.mkdirSync(APP_UPDATE_DIR, { recursive: true });
     atomicWriteFileSync(path.join(APP_UPDATE_DIR, 'meta.json'), JSON.stringify(meta));
+}
+// ===== CONTAINERS: kahit anong app na gusto mong i-upload (hindi na kailangang baguhin ang code) =====
+// Gumawa ng container sa admin page (pangalan lang), mag-upload ng APK: kusang binabasa ang package/versionCode/versionName, at agad
+// may update detection (/relay/public/app-update/latest?app=<id> o ?package=<package>) at share link (/relay/get/<id>).
+// Sa unang upload nilolock ang package name ng container; ang mga susunod na upload ay dapat parehong package.
+const APP_CONTAINER_MAX = 100;
+// Isa-isahin ang read-modify-write ng listahan ng containers, para hindi mapatungan ng sabay na request ang isa't isa.
+let appContainerChain = Promise.resolve();
+function withAppContainerLock(fn) {
+    const run = appContainerChain.then(fn, fn);
+    appContainerChain = run.catch(() => {});
+    return run;
+}
+async function loadCustomApps() {
+    const v = await getPersistentJSON('app-containers', null, { strict: true });
+    if (v && typeof v === 'object') return v;
+    try { return JSON.parse(readStateFileSync(path.join(APP_UPDATE_DIR, 'containers.json'))); } catch (e) { return {}; }
+}
+// Sa Postgres, background ang pag-save; hinihintay natin ito para ang susunod na basa (hal. i-reload ng admin page) ay makita agad ang bago.
+async function saveCustomApps(custom) {
+    if (appUpdatePool() || redisClient) { setPersistentJSON('app-containers', custom); await flushPersistentWrites(5000); return; }
+    fs.mkdirSync(APP_UPDATE_DIR, { recursive: true });
+    atomicWriteFileSync(path.join(APP_UPDATE_DIR, 'containers.json'), JSON.stringify(custom));
+}
+// Lahat ng app na kilala ng RELAY: built-in (APP_UPDATE_APPS) + custom containers. Hindi napapalitan ng custom ang built-in.
+async function loadAppDefs() {
+    let custom = {};
+    try { custom = await loadCustomApps(); } catch (e) { console.error('⚠️  Hindi mabasa ang custom app containers (built-in apps lang muna):', e.message); }
+    if (!custom || typeof custom !== 'object' || Array.isArray(custom)) custom = {};
+    const out = {};
+    for (const id of Object.keys(custom)) out[id] = Object.assign({}, custom[id], { custom: true });
+    for (const id of Object.keys(APP_UPDATE_APPS)) out[id] = APP_UPDATE_APPS[id];
+    return out;
+}
+function appDefHas(defs, id) { return Object.prototype.hasOwnProperty.call(defs, id); }
+function appContainerSlug(label, taken) {
+    const base = String(label || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '').slice(0, 24) || 'app';
+    let id = base, n = 2;
+    // iwasan din ang mga pangalang meron na sa lahat ng object (constructor, tostring...), kasi magmumukhang may laman ang meta[id]
+    while (id in Object.prototype || Object.prototype.hasOwnProperty.call(taken, id) || Object.prototype.hasOwnProperty.call(APP_UPDATE_APPS, id)) id = base + (n++);
+    return id;
+}
+function appContainerFileName(label, id) {
+    const b = String(label || '').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+    return (b || id) + '.apk';
+}
+// Binabasa ulit ang pinakabagong meta sa loob ng lock bago baguhin, para hindi mapatungan ng sabay na upload/delete ang isa't isa.
+async function updateAppMeta(mutator) {
+    return withAppContainerLock(async () => {
+        const m = await loadAppUpdateMeta();
+        const result = mutator(m);
+        await saveAppUpdateMeta(m);
+        return result;
+    });
+}
+// ===== BILANG NG DOWNLOAD (bawat app) =====
+// Binibilang ang bawat natapos na pagpapadala ng APK (hindi HEAD, at hindi ang mga bot/link-preview ng chat apps), hiwalay sa
+// share link (/relay/get/<app>/download) at sa loob ng app (/relay/public/app-update/download), at bawat versionCode.
+// Ito ay bilang ng download, hindi ng na-install. Nasa memory ang pinakabago; sine-save sa parehong storage ng meta (pinagsasama ang sunod-sunod na save).
+let appDownloadsLoading = null;
+async function loadAppDownloads() {
+    if (!appDownloadsLoading) {
+        appDownloadsLoading = (async () => {
+            const v = await getPersistentJSON('app-downloads', null, { strict: true });
+            if (v && typeof v === 'object' && !Array.isArray(v)) return v;
+            try { const f = JSON.parse(readStateFileSync(path.join(APP_UPDATE_DIR, 'downloads.json'))); if (f && typeof f === 'object') return f; } catch (e) { /* wala pa */ }
+            return {};
+        })().catch((e) => { appDownloadsLoading = null; throw e; });
+    }
+    return appDownloadsLoading;
+}
+function saveAppDownloads(d) {
+    if (appUpdatePool() || redisClient) { setPersistentJSON('app-downloads', d); return; }
+    try { fs.mkdirSync(APP_UPDATE_DIR, { recursive: true }); atomicWriteFileSync(path.join(APP_UPDATE_DIR, 'downloads.json'), JSON.stringify(d)); } catch (e) { /* bilang lang ito */ }
+}
+const APP_DOWNLOAD_BOT_RE = /bot|crawl|spider|preview|facebookexternalhit|whatsapp|embedly|slurp/i;
+async function noteAppDownload(id, versionCode, source) {
+    try {
+        const d = await loadAppDownloads();   // kapag hindi mabasa ang dating bilang, hindi tayo magbibilang (para hindi mapatungan ng zero)
+        const e = Object.prototype.hasOwnProperty.call(d, id) ? d[id] : (d[id] = { total: 0, share: 0, app: 0, byVersion: {}, lastAt: 0 });
+        e.total = (e.total || 0) + 1;
+        e[source] = (e[source] || 0) + 1;
+        if (!e.byVersion || typeof e.byVersion !== 'object') e.byVersion = {};
+        const k = String(versionCode);
+        e.byVersion[k] = (e.byVersion[k] || 0) + 1;
+        e.lastAt = Date.now();
+        saveAppDownloads(d);
+    } catch (err) { console.error('⚠️  Hindi nabilang ang download:', err.message); }
+}
+function summarizeAppDownloads(d, id, versionCode) {
+    const e = d && Object.prototype.hasOwnProperty.call(d, id) ? d[id] : null;
+    if (!e) return { total: 0, share: 0, app: 0, current: 0, lastAt: 0 };
+    return { total: e.total || 0, share: e.share || 0, app: e.app || 0, current: (e.byVersion && versionCode != null && e.byVersion[String(versionCode)]) || 0, lastAt: e.lastAt || 0 };
 }
 function publicAppUpdateInfo(id, m) {
     return { app: id, versionCode: m.versionCode, versionName: m.versionName, notes: m.notes || '', size: m.size, sha256: m.sha256, uploadedAt: m.uploadedAt };
@@ -10323,10 +10416,14 @@ function publicAppUpdateInfo(id, m) {
 app.get('/relay/admin/api/app-updates', requireAdminKey, async (req, res) => {
     try {
         const meta = await loadAppUpdateMeta();
+        const defs = await loadAppDefs();
+        let dls = {};
+        try { dls = await loadAppDownloads(); } catch (e) { /* hindi dapat mabigo ang listahan dahil sa bilang */ }
         res.set('Cache-Control', 'no-store');
         res.json({ success: true, maxMb: APP_UPDATE_MAX_BYTES / 1048576, storage: appUpdatePool() ? 'postgres' : 'disk (mawawala sa redeploy!)',
-            apps: Object.keys(APP_UPDATE_APPS).map((id) => ({ id, label: APP_UPDATE_APPS[id].label, group: APP_UPDATE_APPS[id].group || 'other',
-                fileName: APP_UPDATE_APPS[id].fileName, packageName: APP_UPDATE_APPS[id].packageName, current: meta[id] ? publicAppUpdateInfo(id, meta[id]) : null,
+            apps: Object.keys(defs).map((id) => ({ id, label: defs[id].label, group: defs[id].custom ? 'custom' : (defs[id].group || 'other'), custom: !!defs[id].custom,
+                fileName: defs[id].fileName, packageName: defs[id].packageName || '', current: meta[id] ? publicAppUpdateInfo(id, meta[id]) : null,
+                downloads: summarizeAppDownloads(dls, id, meta[id] ? meta[id].versionCode : null),
                 ...(meta[id] ? appShareLinks(req, id) : {}) })) });
     } catch (err) { res.status(500).json({ success: false, message: err.message }); }
 });
@@ -10335,12 +10432,19 @@ app.post('/relay/admin/api/app-updates/upload', requireAdminKey, rateLimit('app-
     express.raw({ type: '*/*', limit: APP_UPDATE_MAX_BYTES }), async (req, res) => {
     try {
         const id = String(req.query.app || '');
-        if (!Object.prototype.hasOwnProperty.call(APP_UPDATE_APPS, id)) return res.status(400).json({ success: false, message: 'Hindi kilalang app.' });
+        const defs = await loadAppDefs();
+        if (!appDefHas(defs, id)) return res.status(400).json({ success: false, message: 'Hindi kilalang app.' });
+        const def = defs[id];
         const buf = req.body;
         if (!Buffer.isBuffer(buf) || buf.length < 2048) return res.status(400).json({ success: false, message: 'Walang laman o masyadong maliit ang file.' });
         let info;
         try { info = apkInfo.readApkInfo(buf); } catch (e) { return res.status(400).json({ success: false, message: 'Hindi mabasa ang APK: ' + e.message + ' (dapat mismong .apk file, hindi zip ng source).' }); }
-        if (info.packageName !== APP_UPDATE_APPS[id].packageName) return res.status(400).json({ success: false, message: `Maling app: ang APK ay "${info.packageName}" pero ang inaasahan ay "${APP_UPDATE_APPS[id].packageName}".` });
+        if (def.custom && !def.packageName) {
+            // unang upload ng container: i-lock ang package, pero hindi puwedeng kapareho ng ibang app
+            for (const oid of Object.keys(defs)) {
+                if (oid !== id && defs[oid].packageName === info.packageName) return res.status(400).json({ success: false, message: `Ang package "${info.packageName}" ay nasa app na "${defs[oid].label}" na. Doon i-upload, o gumawa ng bagong container para sa ibang app.` });
+            }
+        } else if (info.packageName !== def.packageName) return res.status(400).json({ success: false, message: `Maling app: ang APK ay "${info.packageName}" pero ang inaasahan ay "${def.packageName}".` });
         const versionCode = info.versionCode;
         const versionName = info.versionName;
         const notes = decodeURIComponent(String(req.headers['x-notes'] || '')).trim().slice(0, 500);
@@ -10358,8 +10462,15 @@ app.post('/relay/admin/api/app-updates/upload', requireAdminKey, rateLimit('app-
             fs.mkdirSync(APP_UPDATE_DIR, { recursive: true });
             fs.writeFileSync(path.join(APP_UPDATE_DIR, id + '.apk'), buf);
         }
-        meta[id] = { versionCode, versionName, notes, size: buf.length, sha256, uploadedAt: Date.now() };
-        await saveAppUpdateMeta(meta);
+        const entry = { versionCode, versionName, notes, size: buf.length, sha256, uploadedAt: Date.now() };
+        await updateAppMeta((m) => { m[id] = entry; });
+        meta[id] = entry;
+        if (def.custom && !def.packageName) {
+            await withAppContainerLock(async () => {
+                const custom = await loadCustomApps();
+                if (custom[id]) { custom[id].packageName = info.packageName; await saveCustomApps(custom); }
+            });
+        }
         console.log(`📲 App update uploaded: ${id} v${versionName} (${versionCode}), ${buf.length} bytes`);
         res.set('Cache-Control', 'no-store');
         res.json({ success: true, current: publicAppUpdateInfo(id, meta[id]) });
@@ -10368,21 +10479,69 @@ app.post('/relay/admin/api/app-updates/upload', requireAdminKey, rateLimit('app-
 app.post('/relay/admin/api/app-updates/delete', requireAdminKey, rateLimit('app-update-delete', 30, 60 * 60 * 1000), async (req, res) => {
     try {
         const id = String((req.body && req.body.app) || '');
-        if (!Object.prototype.hasOwnProperty.call(APP_UPDATE_APPS, id)) return res.status(400).json({ success: false, message: 'Hindi kilalang app.' });
-        const meta = await loadAppUpdateMeta();
-        delete meta[id];
+        if (!appDefHas(await loadAppDefs(), id)) return res.status(400).json({ success: false, message: 'Hindi kilalang app.' });
+        await updateAppMeta((m) => { delete m[id]; });
         if (appUpdatePool()) { await ensureAppUpdateSchema(); await queryWithRetry(appUpdatePool(), 'DELETE FROM relay_app_files WHERE app_id = $1', [id]); }
         else { try { fs.unlinkSync(path.join(APP_UPDATE_DIR, id + '.apk')); } catch (e) { /* wala */ } }
-        await saveAppUpdateMeta(meta);
+        res.json({ success: true });
+    } catch (err) { res.status(500).json({ success: false, message: err.message }); }
+});
+app.post('/relay/admin/api/app-updates/containers', requireAdminKey, rateLimit('app-container-create', 60, 60 * 60 * 1000), async (req, res) => {
+    try {
+        const label = String((req.body && req.body.label) || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+        if (label.length < 2) return res.status(400).json({ success: false, message: 'Maglagay ng pangalan ng app (kahit 2 letra).' });
+        const out = await withAppContainerLock(async () => {
+            const custom = await loadCustomApps();
+            if (Object.keys(custom).length >= APP_CONTAINER_MAX) return { code: 400, message: `Hanggang ${APP_CONTAINER_MAX} container lang.` };
+            const id = appContainerSlug(label, custom);
+            custom[id] = { label, fileName: appContainerFileName(label, id), packageName: '', group: 'custom', createdAt: Date.now() };
+            await saveCustomApps(custom);
+            return { id };
+        });
+        if (out.code) return res.status(out.code).json({ success: false, message: out.message });
+        res.json({ success: true, id: out.id });
+    } catch (err) { res.status(500).json({ success: false, message: err.message }); }
+});
+app.post('/relay/admin/api/app-updates/containers/delete', requireAdminKey, rateLimit('app-container-delete', 30, 60 * 60 * 1000), async (req, res) => {
+    try {
+        const id = String((req.body && req.body.app) || '');
+        const ok = await withAppContainerLock(async () => {
+            const custom = await loadCustomApps();
+            if (!Object.prototype.hasOwnProperty.call(custom, id)) return false;
+            const meta = await loadAppUpdateMeta();
+            delete meta[id];
+            if (appUpdatePool()) { await ensureAppUpdateSchema(); await queryWithRetry(appUpdatePool(), 'DELETE FROM relay_app_files WHERE app_id = $1', [id]); }
+            else { try { fs.unlinkSync(path.join(APP_UPDATE_DIR, id + '.apk')); } catch (e) { /* wala */ } }
+            delete custom[id];
+            await saveAppUpdateMeta(meta);
+            await saveCustomApps(custom);
+            try { const d = await loadAppDownloads(); if (Object.prototype.hasOwnProperty.call(d, id)) { delete d[id]; saveAppDownloads(d); } } catch (e) { /* bilang lang */ }
+            return true;
+        });
+        if (!ok) return res.status(400).json({ success: false, message: 'Container lang na ginawa mo ang puwedeng burahin.' });
+        res.json({ success: true });
+    } catch (err) { res.status(500).json({ success: false, message: err.message }); }
+});
+app.post('/relay/admin/api/app-updates/downloads/reset', requireAdminKey, rateLimit('app-download-reset', 30, 60 * 60 * 1000), async (req, res) => {
+    try {
+        const id = String((req.body && req.body.app) || '');
+        if (!appDefHas(await loadAppDefs(), id)) return res.status(400).json({ success: false, message: 'Hindi kilalang app.' });
+        const d = await loadAppDownloads();
+        delete d[id];
+        saveAppDownloads(d);
+        await flushPersistentWrites(5000);
         res.json({ success: true });
     } catch (err) { res.status(500).json({ success: false, message: err.message }); }
 });
 // PUBLIC: pinakabagong bersyon (maliit na JSON) at ang mismong APK. Walang key; walang client data.
 app.get('/relay/public/app-update/latest', rateLimit('public-app-update-latest', 120, 60 * 60 * 1000), async (req, res) => {
     try {
-        const id = String(req.query.app || '');
+        let id = String(req.query.app || '');
         res.set('Cache-Control', 'no-store');
-        if (!Object.prototype.hasOwnProperty.call(APP_UPDATE_APPS, id)) return res.status(404).json({ success: false, message: 'Hindi kilalang app.' });
+        const defs = await loadAppDefs();
+        const pkg = String(req.query.package || '');
+        if (!id && pkg) id = Object.keys(defs).find((k) => defs[k].packageName && defs[k].packageName === pkg) || '';
+        if (!appDefHas(defs, id)) return res.status(404).json({ success: false, message: 'Hindi kilalang app.' });
         const meta = await loadAppUpdateMeta();
         if (!meta[id]) return res.json({ success: true, available: false });
         res.json({ success: true, available: true, ...publicAppUpdateInfo(id, meta[id]) });
@@ -10408,10 +10567,11 @@ app.get('/relay/public/companion-apps/latest', rateLimit('public-companion-apps-
     } catch (err) { res.status(500).json({ success: false, message: 'Hindi mabasa ang companion apps info ngayon.' }); }
 });
 // Ipinapadala ang mismong APK (ginagamit ng /relay/public/app-update/download at ng share link na /relay/get/<app>/download).
-async function sendAppApk(id, res) {
+async function sendAppApk(id, req, res, source) {
     try {
         const meta = await loadAppUpdateMeta();
-        if (!meta[id]) return res.status(404).json({ success: false, message: 'Wala pang naka-upload na APK.' });
+        const def = (await loadAppDefs())[id];
+        if (!def || !meta[id]) return res.status(404).json({ success: false, message: 'Wala pang naka-upload na APK.' });
         let buf = null;
         if (appUpdatePool()) {
             await ensureAppUpdateSchema();
@@ -10422,14 +10582,18 @@ async function sendAppApk(id, res) {
         }
         if (!buf) return res.status(404).json({ success: false, message: 'Wala ang APK sa storage. I-upload ulit sa admin page.' });
         res.set({ 'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': String(buf.length),
-            'Content-Disposition': `attachment; filename="${APP_UPDATE_APPS[id].fileName}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+            'Content-Disposition': `attachment; filename="${def.fileName}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        if (req.method !== 'HEAD' && !APP_DOWNLOAD_BOT_RE.test(String(req.get('user-agent') || ''))) {
+            const vc = meta[id].versionCode;
+            res.once('finish', () => { noteAppDownload(id, vc, source); });
+        }
         return res.end(buf);
     } catch (err) { return res.status(500).json({ success: false, message: 'Hindi ma-download ngayon.' }); }
 }
 app.get('/relay/public/app-update/download', rateLimit('public-app-update-download', 60, 60 * 60 * 1000), async (req, res) => {
     const id = String(req.query.app || '');
-    if (!Object.prototype.hasOwnProperty.call(APP_UPDATE_APPS, id)) return res.status(404).json({ success: false, message: 'Hindi kilalang app.' });
-    return sendAppApk(id, res);
+    if (!appDefHas(await loadAppDefs(), id)) return res.status(404).json({ success: false, message: 'Hindi kilalang app.' });
+    return sendAppApk(id, req, res, 'app');
 });
 
 // ===== SHARE LINK PARA SA MISMONG APP (direct download galing sa RELAY) =====
@@ -10469,17 +10633,18 @@ details{text-align:left;margin-top:12px;color:#9aabc9;font-size:.8rem}.mono{font
 }
 app.get('/relay/get/:app', rateLimit('public-app-update-download', 60, 60 * 60 * 1000), async (req, res) => {
     try {
-        const id = String(req.params.app || '');
-        if (!Object.prototype.hasOwnProperty.call(APP_UPDATE_APPS, id)) return res.status(404).type('text/plain').send('Hindi kilalang app.');
+        const id = String(req.params.app || '').toLowerCase();
+        const defs = await loadAppDefs();
+        if (!appDefHas(defs, id)) return res.status(404).type('text/plain').send('Hindi kilalang app.');
         const meta = await loadAppUpdateMeta();
         res.set('Cache-Control', 'no-store');
-        res.type('html').send(appSharePage(APP_UPDATE_APPS[id], id, meta[id] || null, appShareLinks(req, id)));
+        res.type('html').send(appSharePage(defs[id], id, meta[id] || null, appShareLinks(req, id)));
     } catch (err) { res.status(500).type('text/plain').send('Hindi mabuksan ang page ngayon.'); }
 });
 app.get('/relay/get/:app/download', rateLimit('public-app-update-download', 60, 60 * 60 * 1000), async (req, res) => {
-    const id = String(req.params.app || '');
-    if (!Object.prototype.hasOwnProperty.call(APP_UPDATE_APPS, id)) return res.status(404).type('text/plain').send('Hindi kilalang app.');
-    return sendAppApk(id, res);
+    const id = String(req.params.app || '').toLowerCase();
+    if (!appDefHas(await loadAppDefs(), id)) return res.status(404).type('text/plain').send('Hindi kilalang app.');
+    return sendAppApk(id, req, res, 'share');
 });
 
 // ===== TAIWAN RULES (ShiftPay) =====
