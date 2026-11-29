@@ -10326,7 +10326,8 @@ app.get('/relay/admin/api/app-updates', requireAdminKey, async (req, res) => {
         res.set('Cache-Control', 'no-store');
         res.json({ success: true, maxMb: APP_UPDATE_MAX_BYTES / 1048576, storage: appUpdatePool() ? 'postgres' : 'disk (mawawala sa redeploy!)',
             apps: Object.keys(APP_UPDATE_APPS).map((id) => ({ id, label: APP_UPDATE_APPS[id].label, group: APP_UPDATE_APPS[id].group || 'other',
-                fileName: APP_UPDATE_APPS[id].fileName, packageName: APP_UPDATE_APPS[id].packageName, current: meta[id] ? publicAppUpdateInfo(id, meta[id]) : null })) });
+                fileName: APP_UPDATE_APPS[id].fileName, packageName: APP_UPDATE_APPS[id].packageName, current: meta[id] ? publicAppUpdateInfo(id, meta[id]) : null,
+                ...(meta[id] ? appShareLinks(req, id) : {}) })) });
     } catch (err) { res.status(500).json({ success: false, message: err.message }); }
 });
 // Upload: raw na APK sa body (Content-Type: application/octet-stream). Metadata sa headers.
@@ -10406,10 +10407,9 @@ app.get('/relay/public/companion-apps/latest', rateLimit('public-companion-apps-
         res.json({ success: true, apps });
     } catch (err) { res.status(500).json({ success: false, message: 'Hindi mabasa ang companion apps info ngayon.' }); }
 });
-app.get('/relay/public/app-update/download', rateLimit('public-app-update-download', 60, 60 * 60 * 1000), async (req, res) => {
+// Ipinapadala ang mismong APK (ginagamit ng /relay/public/app-update/download at ng share link na /relay/get/<app>/download).
+async function sendAppApk(id, res) {
     try {
-        const id = String(req.query.app || '');
-        if (!Object.prototype.hasOwnProperty.call(APP_UPDATE_APPS, id)) return res.status(404).json({ success: false, message: 'Hindi kilalang app.' });
         const meta = await loadAppUpdateMeta();
         if (!meta[id]) return res.status(404).json({ success: false, message: 'Wala pang naka-upload na APK.' });
         let buf = null;
@@ -10423,8 +10423,63 @@ app.get('/relay/public/app-update/download', rateLimit('public-app-update-downlo
         if (!buf) return res.status(404).json({ success: false, message: 'Wala ang APK sa storage. I-upload ulit sa admin page.' });
         res.set({ 'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': String(buf.length),
             'Content-Disposition': `attachment; filename="${APP_UPDATE_APPS[id].fileName}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
-        res.end(buf);
-    } catch (err) { res.status(500).json({ success: false, message: 'Hindi ma-download ngayon.' }); }
+        return res.end(buf);
+    } catch (err) { return res.status(500).json({ success: false, message: 'Hindi ma-download ngayon.' }); }
+}
+app.get('/relay/public/app-update/download', rateLimit('public-app-update-download', 60, 60 * 60 * 1000), async (req, res) => {
+    const id = String(req.query.app || '');
+    if (!Object.prototype.hasOwnProperty.call(APP_UPDATE_APPS, id)) return res.status(404).json({ success: false, message: 'Hindi kilalang app.' });
+    return sendAppApk(id, res);
+});
+
+// ===== SHARE LINK PARA SA MISMONG APP (direct download galing sa RELAY) =====
+// Bawat APK na naka-upload sa App Updates page ay may sariling link na puwedeng ibigay kahit kanino (chat, QR, text):
+//   Page:    <RELAY>/relay/get/<app>            (pangalan, bersyon, laki, SHA-256 at malaking Download button)
+//   Direct:  <RELAY>/relay/get/<app>/download   (diretso sa .apk, para sa Chrome/Downloader na walang page)
+// Pampubliko ito at walang key (kapareho ng app-update/download); walang client data. Kapag inalis ang APK sa admin page,
+// namamatay din ang link. Parehong rate-limit bucket ang gamit ng page at ng download para hindi ma-spam.
+function appShareBase(req) {
+    return urlCheckOrigin(process.env.RELAY_PUBLIC_URL) || `${req.protocol}://${req.get('host')}`;
+}
+function appShareLinks(req, id) {
+    const base = appShareBase(req);
+    return { shareUrl: `${base}/relay/get/${id}`, directUrl: `${base}/relay/get/${id}/download` };
+}
+function appShareEsc(t) {
+    return String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function appShareSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+function appSharePage(def, id, m, links) {
+    const body = m
+        ? `<div class="ver">Bersyon <b>${appShareEsc(m.versionName)}</b> · ${appShareSize(m.size)} · ${appShareEsc(new Date(m.uploadedAt).toISOString().slice(0, 10))}</div>
+<a class="btn" href="${appShareEsc(links.directUrl)}" download="${appShareEsc(def.fileName)}">⬇️ I-download ang APK</a>
+${m.notes ? `<p class="notes">${appShareEsc(m.notes)}</p>` : ''}
+<ol class="steps"><li>I-tap ang <b>I-download ang APK</b>.</li><li>Kapag tinanong ng Android, payagan ang browser na mag-install ng apps (<i>Allow from this source</i>).</li><li>Buksan ang na-download na file at i-tap ang <b>Install</b>.</li></ol>
+<details><summary>SHA-256 (para i-verify ang file)</summary><p class="mono">${appShareEsc(m.sha256)}</p></details>`
+        : `<p class="none">Wala pang available na APK para sa app na ito. Subukan ulit mamaya.</p>`;
+    return `<!doctype html><html lang="fil"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#05070d">
+<title>${appShareEsc(def.label)} — Download</title>
+<style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#05070d;color:#eafcff;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:18px}
+.card{width:100%;max-width:440px;background:#101625;border:1px solid #26334f;border-radius:16px;padding:24px;text-align:center}
+h1{font-size:1.35rem;margin:.2rem 0 .6rem}.ver{color:#9aabc9;font-size:.9rem;margin-bottom:16px}
+.btn{display:block;background:#22e5ff;color:#04222a;font-weight:700;text-decoration:none;padding:14px 18px;border-radius:12px;font-size:1.05rem}
+.notes{color:#9aabc9;font-size:.9rem;white-space:pre-wrap}.steps{text-align:left;color:#c9d6ee;font-size:.88rem;padding-left:20px;margin:18px 0 8px}
+details{text-align:left;margin-top:12px;color:#9aabc9;font-size:.8rem}.mono{font-family:ui-monospace,Menlo,Consolas,monospace;word-break:break-all}.none{color:#ffc857}</style></head>
+<body><main class="card"><h1>📲 ${appShareEsc(def.label)}</h1>${body}</main></body></html>`;
+}
+app.get('/relay/get/:app', rateLimit('public-app-update-download', 60, 60 * 60 * 1000), async (req, res) => {
+    try {
+        const id = String(req.params.app || '');
+        if (!Object.prototype.hasOwnProperty.call(APP_UPDATE_APPS, id)) return res.status(404).type('text/plain').send('Hindi kilalang app.');
+        const meta = await loadAppUpdateMeta();
+        res.set('Cache-Control', 'no-store');
+        res.type('html').send(appSharePage(APP_UPDATE_APPS[id], id, meta[id] || null, appShareLinks(req, id)));
+    } catch (err) { res.status(500).type('text/plain').send('Hindi mabuksan ang page ngayon.'); }
+});
+app.get('/relay/get/:app/download', rateLimit('public-app-update-download', 60, 60 * 60 * 1000), async (req, res) => {
+    const id = String(req.params.app || '');
+    if (!Object.prototype.hasOwnProperty.call(APP_UPDATE_APPS, id)) return res.status(404).type('text/plain').send('Hindi kilalang app.');
+    return sendAppApk(id, res);
 });
 
 // ===== TAIWAN RULES (ShiftPay) =====

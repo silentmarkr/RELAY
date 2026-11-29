@@ -19,12 +19,13 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .warn{background:#2a2108;border:1px solid #6b5514;color:var(--amber);padding:9px 12px;border-radius:8px;margin:10px 0}
 .badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:.8rem;border:1px solid var(--line)}
 .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.8rem;word-break:break-all}
+.share{margin:10px 0;padding:10px 12px;border:1px dashed var(--line);border-radius:8px}
 </style><link rel="stylesheet" href="admin-ui.css">
 <script src="admin-ui.js" defer></script>
 </head><body><main>
 <p><a href="index.html#system">← RELAY Admin</a></p>
 <h1>📲 App Updates (APK)</h1>
-<p class="small">Dito mo ina-upload ang lahat ng APK na dina-download ng mga app mula sa RELAY: ang <b>OmniPOS Native app</b> mismo, ang <b>5 companion apps</b> (Settings → Install other apps → Get latest online) at ang WorkShiftData.</p>
+<p class="small">Dito mo ina-upload ang lahat ng APK na dina-download ng mga app mula sa RELAY. Bawat na-upload ay may <b>share link</b> din (makikita sa ilalim ng bawat app) na puwede mong ibigay kahit kanino para ma-download at ma-install ang mismong app: ang <b>OmniPOS Native app</b> mismo, ang <b>5 companion apps</b> (Settings → Install other apps → Get latest online) at ang WorkShiftData.</p>
 <div class="warn">I-upload lang dito ang bagong <b>.apk</b>: kusa nang binabasa ng RELAY ang package, versionCode at versionName sa loob nito, kaya wala ka nang ibang ilalagay. Sa app (Settings → Check for app update, o Install other apps → Get latest online), makikita ng user kung mas mataas ang <code>versionCode</code> (nasa <code>app/build.gradle</code>; dapat mas mataas sa dati) kaysa sa naka-install, at madi-download at mai-install nila ito. Naka-save ang APK sa <b>database</b> (hindi sa disk ng Render, na nabubura kapag nag-redeploy). <b>Mahalaga:</b> tatanggapin lang ng Android ang update kung <b>pareho ang signing key</b> ng bagong APK at ng naka-install na app: laging i-build gamit ang parehong keystore/computer.</div>
 
 <section class="card"><h2>Admin authentication</h2>
@@ -55,6 +56,8 @@ button:disabled{opacity:.5;cursor:not-allowed}
     return '<section class="card" data-app="'+esc(a.id)+'"><h2>'+esc(a.label)+' <span class="badge">'+(cur?'v'+esc(cur.versionName):'wala pa')+'</span></h2>'
       +'<p class="small">Package: <span class="mono">'+esc(a.packageName)+'</span> · file name sa app: <span class="mono">'+esc(a.fileName)+'</span></p>'
       +'<p class="small cur">'+curTxt+'</p>'
+      +(a.shareUrl?('<div class="share"><div class="small">🔗 Share link (page para sa download):</div><div class="mono">'+esc(a.shareUrl)+'</div>'
+        +'<div style="margin:6px 0"><button class="copy" data-url="'+esc(a.shareUrl)+'">📋 Kopyahin ang link</button> <button class="copy" data-url="'+esc(a.directUrl)+'">⬇️ Kopyahin ang direct .apk link</button> <a href="'+esc(a.shareUrl)+'" target="_blank" rel="noopener">Buksan</a></div></div>'):'<p class="small">Magkakaroon ng share link pagkatapos mag-upload ng APK.</p>')
       +'<label class="field">APK file<input class="file" type="file" accept=".apk,application/vnd.android.package-archive"></label>'
       +'<div style="margin-top:10px"><button class="primary up">⬆️ I-upload at ilathala</button> <button class="del"'+(cur?'':' disabled')+'>🗑 Alisin ang update</button></div>'
       +'<p class="small prog"></p></section>';
@@ -70,6 +73,11 @@ button:disabled{opacity:.5;cursor:not-allowed}
       const id=card.getAttribute('data-app');
       card.querySelector('.up').onclick=()=>upload(card,id);
       card.querySelector('.del').onclick=()=>remove(id,card);
+      card.querySelectorAll('.copy').forEach(b=>{b.onclick=async()=>{
+        const u=b.getAttribute('data-url');
+        try{await navigator.clipboard.writeText(u);say('Nakopya ang link.')}
+        catch(_){window.prompt('Kopyahin ang link:',u)}
+      }});
     });
   }
   async function load(){render(await api('/relay/admin/api/app-updates','GET'))}
