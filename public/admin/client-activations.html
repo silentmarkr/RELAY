@@ -8,7 +8,7 @@
 </head><body><main>
 <p><a href="index.html#clients">← Clients</a></p><h1>Client Activation & Device Licensing</h1><p>Issue one-time activation keys, inspect license status, renew or revoke licenses, reissue a lost credential for the same registered device, and approve device replacement requests.</p>
 <section class="card"><h2>Admin authentication</h2><div class="row"><label class="field">RELAY admin key<input id="adminKey" type="password" autocomplete="current-password" placeholder="Enter ADMIN_KEY"></label><button id="connect">Connect & load licenses</button></div><p class="small">The key is held only in this page's memory and is not saved in local storage.</p><div id="notice" role="status" aria-live="polite"></div></section>
-<section class="card"><h2>Auto-activation (free trial)</h2><label style="display:flex;gap:10px;align-items:center;cursor:pointer"><input id="autoAct" type="checkbox" style="width:22px;height:22px;padding:0" disabled><span><strong>Auto-activate new clients</strong></span></label><p class="small" id="autoActInfo">Connect to load this setting.</p><label style="display:flex;gap:10px;align-items:center;cursor:pointer;margin-top:12px"><input id="autoDemo" type="checkbox" style="width:22px;height:22px;padding:0" disabled><span><strong>Also activate Demo Mode for auto-trial clients</strong></span></label><p class="small" id="autoDemoInfo">Connect to load this setting.</p></section>
+<section class="card"><h2>Auto-activation (free trial)</h2><label style="display:flex;gap:10px;align-items:center;cursor:pointer"><input id="autoAct" type="checkbox" style="width:22px;height:22px;padding:0" disabled><span><strong>Auto-activate new clients</strong></span></label><p class="small" id="autoActInfo">Connect to load this setting.</p><label style="display:flex;gap:10px;align-items:center;cursor:pointer;margin-top:12px"><input id="autoDemo" type="checkbox" style="width:22px;height:22px;padding:0" disabled><span><strong>Also activate Demo Mode for auto-trial clients</strong></span></label><p class="small" id="autoDemoInfo">Connect to load this setting.</p><div class="row" style="margin-top:14px"><label class="field" style="max-width:260px">First-activation trial length (days)<input id="trialDays" type="number" min="1" max="365" step="1" value="7" disabled></label><button id="saveTrialDays" disabled>Save trial length</button></div><p class="small">Sets both the auto-issued trial license and Demo Mode duration for new first-time clients (1–365 days). Already-issued licenses keep their current expiry.</p></section>
 <section class="card"><h2>Issue activation key</h2><div class="row"><label class="field">Customer name<input id="customerName" maxlength="160" placeholder="Customer / business name"></label><label class="field">Branch / terminal label (optional)<input id="label" maxlength="120" placeholder="e.g. Main branch"></label><label class="field">Count<input id="count" type="number" min="1" max="100" value="1"></label><label class="field">Expiration date & time (optional)<input id="expiresAt" type="datetime-local"></label><button id="issue">Generate key(s)</button></div><div id="issued" class="output hidden"><div id="issuedText"></div><div id="issuedButtons" class="actions sendline"></div></div></section>
 <section class="card"><div class="row"><div style="flex:1"><h2>Waiting clients</h2><p class="small">Clients showing the activation screen appear here with a pairing code. After issuing a key, press <strong>Send to client</strong> and enter the code the customer reads to you; the key then fills in on their screen automatically. This list refreshes by itself.</p></div><button id="waitingRefresh">Refresh</button></div><div class="table-wrap"><table style="min-width:720px"><thead><tr><th>Pairing code</th><th>Device name / model</th><th>Connection</th><th>Last seen</th><th>Delivery</th></tr></thead><tbody id="waiting"><tr><td colspan="5" class="muted">Connect to see waiting clients.</td></tr></tbody></table></div></section>
 <section class="card"><div class="row"><div style="flex:1"><h2>Licenses</h2><p class="small">Activation keys are never listed again after issuance. Reissue only works for the license-bound installation.</p></div><button id="refresh">Refresh</button></div><div class="table-wrap"><table><thead><tr><th>Customer / License</th><th>Status</th><th>Installation</th><th>Expiry</th><th>Credentials</th><th>Actions</th></tr></thead><tbody id="licenses"><tr><td colspan="6" class="muted">Connect to load licenses.</td></tr></tbody></table></div></section>
@@ -251,6 +251,9 @@
   function renderAuto(d) {
     const cb = $('autoAct');
     cb.disabled = false; cb.checked = !!d.enabled;
+    if (document.activeElement !== $('trialDays')) $('trialDays').value = String(d.trialDays || 7);
+    $('trialDays').disabled = false;
+    $('saveTrialDays').disabled = false;
     $('autoActInfo').textContent = d.enabled
       ? `ON: a client that enters its device name and model gets a license named after the device name, branch "main", ${d.trialDays}-day trial, and the key is sent automatically — even if this page is closed. Uncheck to stop.`
       : `OFF: clients wait for you to send a key. When ON, a client that enters its device name and model is activated automatically (${d.trialDays}-day trial, branch "main").`;
@@ -263,6 +266,21 @@
       : `OFF: auto-trial clients get the ${d.trialDays}-day license only. When ON, they also get Full Demo Mode for ${d.demoDays || d.trialDays} days right after they activate.`;
   }
   async function loadAuto() { const d = await api('auto-activation'); renderAuto(d); renderDemo(d); }
+  $('saveTrialDays').onclick = async () => {
+    const days = Number($('trialDays').value);
+    if (!Number.isInteger(days) || days < 1 || days > 365) {
+      say('Enter a whole number from 1 to 365 days.', true);
+      return;
+    }
+    try {
+      const d = await api('auto-activation', 'POST', { trialDays: days });
+      renderAuto(d); renderDemo(d);
+      say(`Future first-time client activations will run for ${d.trialDays} days.`);
+    } catch (e) { say(e.message, true); }
+  };
+  $('trialDays').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); $('saveTrialDays').click(); }
+  });
   $('autoDemo').onchange = async () => {
     const cb = $('autoDemo'); const want = cb.checked;
     cb.disabled = true;

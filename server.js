@@ -9704,7 +9704,7 @@ app.post('/relay/client/activate', rateLimit('client-activate', 10, 60 * 60 * 10
 });
 // ===== AUTO-ACTIVATION (free trial) =====
 // Kapag naka-ON (checkbox sa admin page), ang bawat bagong client na pumasok sa waiting room ay kusang gagawan ng RELAY ng
-// license (customer name = device name na nilagay ng client, branch "main", 7-araw na trial) at kusang ipapadala sa pairing code nito.
+// license (customer name = device name na nilagay ng client, branch "main", configurable na 7-araw na default trial) at kusang ipapadala sa pairing code nito.
 // Kailangang magbigay ang client ng device name at model sa activation screen; kung wala, walang kusang activation. Kapag OFF, walang kusang activation.
 // Naka-save ang setting (nakaligtas sa restart) at default ay OFF. Hindi nito nilalaktawan ang anumang check: ang key ay kailangan pa ring
 // i-submit ng client sa /relay/client/activate.
@@ -9713,12 +9713,14 @@ app.post('/relay/client/activate', rateLimit('client-activate', 10, 60 * 60 * 10
 // customer ang pangalan/model pagkatapos ma-issue pero bago mag-activate, awtomatikong papalitan ang license ng tama.
 const AUTO_ACTIVATION_KV = 'auto-activation-v1';
 const AUTO_ACTIVATION_STATE_KV = 'auto-activation-state-v1';   // naka-save: mga limit kada oras (global/IP), issuedFor, at skip list: nakaligtas sa restart ng RELAY
-const AUTO_ACTIVATION_TRIAL_DAYS = 7;
+const DEFAULT_AUTO_ACTIVATION_TRIAL_DAYS = 7;
+const MIN_AUTO_ACTIVATION_TRIAL_DAYS = 1;
+const MAX_AUTO_ACTIVATION_TRIAL_DAYS = 365;
 const AUTO_ACTIVATION_MAX_PER_HOUR = 30;       // global na limit (pampublikong endpoint ito)
 const AUTO_ACTIVATION_MAX_PER_IP_HOUR = 5;     // limit kada IP para hindi maubos ng isang abusador ang global na limit
 const AUTO_ACTIVATION_SETTLE_MS = 5000;        // gaano katagal dapat hindi nagbago ang device name/model bago mag-issue
 const AUTO_ACTIVATION_UNUSED_TTL_MS = 24 * 60 * 60 * 1000; // ang auto-issued na hindi kailanman na-activate ay binubura pagkalipas nito
-let autoActivationSettings = null;             // { enabled, demoEnabled }
+let autoActivationSettings = null;             // { enabled, demoEnabled, trialDays }
 let autoActivationLoading = null;
 const autoActivationInFlight = new Set();
 let autoActivationIssuedAt = [];
@@ -9731,7 +9733,15 @@ async function getAutoActivationSettings() {
         autoActivationLoading = (async () => {
             let saved = null;
             try { saved = await getPersistentJSON(AUTO_ACTIVATION_KV, null); } catch (_) { saved = null; }
-            autoActivationSettings = { enabled: !!(saved && saved.enabled === true), demoEnabled: !!(saved && saved.demoEnabled === true) };
+            const savedDays = Number(saved && saved.trialDays);
+            const trialDays = Number.isInteger(savedDays) && savedDays >= MIN_AUTO_ACTIVATION_TRIAL_DAYS && savedDays <= MAX_AUTO_ACTIVATION_TRIAL_DAYS
+                ? savedDays
+                : DEFAULT_AUTO_ACTIVATION_TRIAL_DAYS;
+            autoActivationSettings = {
+                enabled: !!(saved && saved.enabled === true),
+                demoEnabled: !!(saved && saved.demoEnabled === true),
+                trialDays
+            };
             return autoActivationSettings;
         })().finally(() => { autoActivationLoading = null; });
     }
@@ -9779,7 +9789,6 @@ function saveAutoActivationState() {
 // days as the trial. The device picks it up by itself through its normal /relay/restore-tokens sync (every ~30 s), so no OTP and no manual step.
 // Guards: only once per license (license.demoGrantedAt survives retries, device replacement and an early "End demo" on the POS), never for
 // manually-issued licenses, and never longer than the license itself.
-const AUTO_DEMO_DAYS = AUTO_ACTIVATION_TRIAL_DAYS;
 // Returns { expiresAt } when a demo was issued, otherwise null. Must be called while holding the client-security lock, BEFORE the state is saved,
 // so that license.demoGrantedAt is persisted together with the activation. Never throws.
 async function grantTrialDemoOnActivation(license, installationId) {
@@ -9796,7 +9805,12 @@ async function grantTrialDemoOnActivation(license, installationId) {
             license.demoExpiresAt = prior.expiresAt;
             return { expiresAt: prior.expiresAt };
         }
-        let durationMs = AUTO_DEMO_DAYS * 24 * 60 * 60 * 1000;
+        const issuedTrialDays = Number.isInteger(license.trialDays)
+            && license.trialDays >= MIN_AUTO_ACTIVATION_TRIAL_DAYS
+            && license.trialDays <= MAX_AUTO_ACTIVATION_TRIAL_DAYS
+            ? license.trialDays
+            : settings.trialDays;
+        let durationMs = issuedTrialDays * 24 * 60 * 60 * 1000;
         if (typeof license.expiresAt === 'number') durationMs = Math.min(durationMs, license.expiresAt - now);   // the demo never outlives the trial license
         if (!(durationMs > 60 * 1000)) return null;
         const token = issueSignedToken(installationId, DEMO_FEATURE_ID, durationMs);
@@ -9870,8 +9884,8 @@ async function tryAutoActivate(installationId, fingerprint, pairingCode, deviceN
         let activationKey, keyHash;
         do { activationKey = generateShortActivationKey(); keyHash = activationKeyHash(activationKey); } while (state.activations[keyHash]);
         const licenseId = crypto.randomUUID();
-        const expiresAt = t + AUTO_ACTIVATION_TRIAL_DAYS * 24 * 60 * 60 * 1000;
-        state.activations[keyHash] = { licenseId, customerId: crypto.randomUUID(), label: 'main', customerName, deviceModel, createdAt: t, expiresAt, revokedAt: null, activatedInstallationId: null, deviceFingerprint: null, autoIssuedFor: installationId, trial: true };
+        const expiresAt = t + settings.trialDays * 24 * 60 * 60 * 1000;
+        state.activations[keyHash] = { licenseId, customerId: crypto.randomUUID(), label: 'main', customerName, deviceModel, createdAt: t, expiresAt, revokedAt: null, activatedInstallationId: null, deviceFingerprint: null, autoIssuedFor: installationId, trial: true, trialDays: settings.trialDays };
         await saveClientSecurityState(state);   // i-save muna bago ipadala: hindi kailanman maihahatid ang key na hindi pa naka-save
         const sent = activationInbox.send(pairingCode, activationKey, licenseId);
         if (!sent.ok) return false;   // hindi na naghihintay ang client; ang bagong unused license ay papalitan sa susunod nitong poll o buburahin pagkalipas ng 24 oras
@@ -9881,7 +9895,7 @@ async function tryAutoActivate(installationId, fingerprint, pairingCode, deviceN
         if (autoActivationIssuedFor.size > 500) for (const [k, v] of autoActivationIssuedFor) if (t - v.at > 60 * 60 * 1000) autoActivationIssuedFor.delete(k);
         if (autoActivationIpIssued.size > 500) for (const [k, v] of autoActivationIpIssued) if (!v.some(x => t - x < 60 * 60 * 1000)) autoActivationIpIssued.delete(k);
         saveAutoActivationState();
-        logActivity(installationId, 'client_activation_key_auto_sent', { licenseId, customerName, deviceModel, trialDays: AUTO_ACTIVATION_TRIAL_DAYS });
+        logActivity(installationId, 'client_activation_key_auto_sent', { licenseId, customerName, deviceModel, trialDays: settings.trialDays });
         return true;
     } catch (err) {
         console.error('Auto-activation failed:', err && err.message);
@@ -9933,20 +9947,30 @@ app.post('/relay/client/activation-inbox', rateLimit('client-activation-inbox', 
 app.get('/relay/admin/api/auto-activation', requireAdminKey, async (req, res) => {
     const s = await getAutoActivationSettings();
     res.set('Cache-Control', 'no-store');
-    return res.json({ success: true, enabled: s.enabled, demoEnabled: s.demoEnabled, trialDays: AUTO_ACTIVATION_TRIAL_DAYS, demoDays: AUTO_DEMO_DAYS });
+    return res.json({ success: true, enabled: s.enabled, demoEnabled: s.demoEnabled, trialDays: s.trialDays, demoDays: s.trialDays });
 });
-// Body may carry `enabled` (auto-activation checkbox), `demoEnabled` (trial Demo Mode checkbox) or both; a missing field is left unchanged.
+// Body may carry auto-activation, demo, or trial length settings; missing fields are left unchanged.
 app.post('/relay/admin/api/auto-activation', requireAdminKey, async (req, res) => {
     const hasEnabled = typeof req.body?.enabled === 'boolean';
     const hasDemo = typeof req.body?.demoEnabled === 'boolean';
-    if (!hasEnabled && !hasDemo) return res.status(400).json({ success: false, message: 'enabled and/or demoEnabled must be true or false.' });
+    const hasTrialDays = Object.prototype.hasOwnProperty.call(req.body || {}, 'trialDays');
+    if (!hasEnabled && !hasDemo && !hasTrialDays) return res.status(400).json({ success: false, message: 'Provide enabled, demoEnabled, and/or trialDays.' });
+    let requestedTrialDays = null;
+    if (hasTrialDays) {
+        requestedTrialDays = Number(req.body.trialDays);
+        if (!Number.isInteger(requestedTrialDays) || requestedTrialDays < MIN_AUTO_ACTIVATION_TRIAL_DAYS || requestedTrialDays > MAX_AUTO_ACTIVATION_TRIAL_DAYS) {
+            return res.status(400).json({ success: false, message: `trialDays must be a whole number from ${MIN_AUTO_ACTIVATION_TRIAL_DAYS} to ${MAX_AUTO_ACTIVATION_TRIAL_DAYS}.` });
+        }
+    }
     const s = await getAutoActivationSettings();
     if (hasEnabled) s.enabled = req.body.enabled;
     if (hasDemo) s.demoEnabled = req.body.demoEnabled;
+    if (hasTrialDays) s.trialDays = requestedTrialDays;
     saveAutoActivationSettings();
     if (hasEnabled) console.log(`⚙️  Auto-activation ay ${s.enabled ? 'NAKA-ON' : 'NAKA-OFF'} (via admin page).`);
     if (hasDemo) console.log(`⚙️  Trial Demo Mode ay ${s.demoEnabled ? 'NAKA-ON' : 'NAKA-OFF'} (via admin page).`);
-    return res.json({ success: true, enabled: s.enabled, demoEnabled: s.demoEnabled, trialDays: AUTO_ACTIVATION_TRIAL_DAYS, demoDays: AUTO_DEMO_DAYS });
+    if (hasTrialDays) console.log(`⚙️  First-activation trial ay ${s.trialDays} araw (via admin page).`);
+    return res.json({ success: true, enabled: s.enabled, demoEnabled: s.demoEnabled, trialDays: s.trialDays, demoDays: s.trialDays });
 });
 // Ginagamit ng client para i-verify ang isang reissued credential bago ito i-save (requireApiKey ang gumagawa ng binding check).
 app.post('/relay/client/credential-check', requireApiKey, (req, res) => {
