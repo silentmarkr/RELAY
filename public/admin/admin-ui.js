@@ -34,6 +34,7 @@
       { t: 'ENV Vault', d: 'Keys & secrets ng RELAY (hidden), kapalit ng Render ENV', ico: '🔐', href: 'env.html', k: 'env environment keys secrets render vault' },
       { t: 'Output Lock (Inventory-only)', d: 'Unlock/lock print, preview & share ng resibo', ico: '🔒', href: 'output-lock.html', k: 'output lock unlock print receipt inventory only' },
       { t: 'Companion Apps (APK)', d: 'I-allow ang OmniKiosk, Kitchen Kiosk at Customer Display per store', ico: '📲', href: 'companion-apps.html', k: 'companion apps apk omnikiosk kitchen kiosk display install download lock' },
+      { t: 'Screenshots / Images', d: 'I-upload ang mga screenshot; naka-save sa database, may sariling link', ico: '🖼️', href: 'screenshots.html', k: 'screenshot image picture upload photo link' },
       { t: 'Kiosk Developer PIN', d: "One PIN for all clients' kiosk setup", ico: '🔐', href: 'kiosk-dev-pin.html', k: 'kiosk pin' },
       { t: 'BIR Test Wipe', d: 'Remote wipe for testing only', ico: '🧪', href: 'bir-test-wipe.html', k: 'bir wipe test' }
     ] }

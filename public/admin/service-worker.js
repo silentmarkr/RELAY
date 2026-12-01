@@ -8,7 +8,7 @@
 // cache, kaya hindi natin ito ginagalaw dito.
 
 // BUMPED: v27 -> v28 (public pricing JSON must bypass the service-worker cache).
-const CACHE_VERSION = 'relay-admin-shell-v28-live-public-pricing';
+const CACHE_VERSION = 'relay-admin-shell-v29-screenshots';
 
 // Mga static shell file lang — walang laman na dynamic/sensitive data.
 const SHELL_FILES = [
@@ -54,6 +54,12 @@ self.addEventListener('fetch', (event) => {
   // dapat laging dumaan ito nang direkta sa network (kasama ang admin
   // key sa header, OTPs, device allow/revoke, atbp.).
   if (url.pathname.startsWith('/relay/admin/api/')) {
+    return;
+  }
+
+  // Uploaded screenshots/images are served by RELAY (database). Never cache them here, so a deleted image
+  // disappears right away and the Cache API does not fill up.
+  if (url.pathname.startsWith('/relay/images/')) {
     return;
   }
 

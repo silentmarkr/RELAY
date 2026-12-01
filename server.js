@@ -6149,6 +6149,8 @@ require('./public-pricing').register(app, {
 }, { rateLimit });
 // Public legal pages (walang login): /terms, /privacy, /refund — ginagamit ng /pricing "Contact and policies" at ng payment-provider review.
 require('./legal-pages').register(app, { rateLimit });
+// Public home page (/), robots.txt, sitemap.xml and the optional screenshots folder public/home-assets/ (see home-page.js).
+require('./home-page').register(app, { rateLimit });
 
 // ===================================================================
 // RELAY PUBLIC URL CHECKER
@@ -6539,8 +6541,8 @@ async function buildUrlCheckReport({ req, expectedOverride, skipPing }) {
     // ---- 5) Hindi ma-detect mula sa RELAY: kailangang i-update nang mano-mano ----
     const target = expected || '<BAGONG-URL>';
     add('manual', 'manual', 'm-omnipos-env', 'OMNIPOS .env ng bawat kliyente', `RELAY_URL=${target}`, 'I-restart ang OMNIPOS pagkatapos.');
-    add('manual', 'manual', 'm-apk-device', 'Native APK na naka-install na', target, 'Options > Edit relay link.');
-    add('manual', 'manual', 'm-apk-build', 'Native APK build (para sa bagong install)', `DEFAULT_RELAY_URL = "${target}"`, 'SetupConfig.java: palitan, i-increase ang versionCode, i-rebuild.');
+    add('manual', 'manual', 'm-apk-device', 'APK na naka-install na', target, 'Options > Edit relay link.');
+    add('manual', 'manual', 'm-apk-build', 'APK build (para sa bagong install)', `DEFAULT_RELAY_URL = "${target}"`, 'SetupConfig.java: palitan, i-increase ang versionCode, i-rebuild.');
     add('manual', 'manual', 'm-packages', 'Client package at download link', `RELAY_PUBLIC_URL=${target}`, 'Mag-regenerate ng package; hindi na gagana ang mga lumang /relay/download/<code> link.');
     mpPlatforms.forEach((pl) => add('manual', 'manual', `m-marketplace-${pl}`, `${({ lazada: 'Lazada', shopee: 'Shopee', tiktok: 'TikTok' })[pl] || pl}: Redirect/Callback URL sa developer console`, `${target}/relay/marketplace/callback/${pl}`, `I-update sa ${pl} developer console (App/Partner settings) at i-disable ang luma. Pagkatapos, mag-connect ulit ng shop para subukan.`));
     add('manual', 'manual', 'm-custom-domain', 'Custom domain (kung gagamitin)', expectedHost ? `Domain: ${expectedHost}` : '', 'Isang service lang ang puwedeng may hawak ng domain: alisin sa luma, idagdag sa bago, tapos i-update ang DNS/CNAME. Hintayin ang SSL bago palitan ang webhooks.');
@@ -10332,7 +10334,7 @@ const publicAppDownloadAccess = require('./public-app-download-access');
 // ang id na ginagamit ng native app at ng Companion Apps allow/deny control (OMNIKIOSK, KITCHENKIOSK, ...).
 const APP_UPDATE_APPS = {
     // group 'native' = ang OmniPOS Native app (Launcher) mismo. Ang app ay nagche-check dito ng bagong bersyon ng sarili (Settings > Update this app).
-    omniposnative: { label: 'OmniPOS Native (Launcher)', fileName: 'OmniPOS.apk', packageName: 'ph.omnipos.pos', group: 'native' },
+    omniposnative: { label: 'OmniPOS (Launcher)', fileName: 'OmniPOS.apk', packageName: 'ph.omnipos.pos', group: 'native' },
     shiftpay: { label: 'WorkShiftData (ShiftPay)', fileName: 'WorkShiftData.apk', packageName: 'com.shiftpay.tracker', group: 'other' },
     omnikiosk: { label: 'OmniKiosk', fileName: 'OMNIKIOSK.apk', packageName: 'ph.omnipos.kiosk', group: 'companion', companionId: 'OMNIKIOSK' },
     kitchenkiosk: { label: 'Kitchen Kiosk', fileName: 'KITCHENKIOSK.apk', packageName: 'ph.omnipos.kitchen', group: 'companion', companionId: 'KITCHENKIOSK' },
@@ -10564,7 +10566,7 @@ app.post('/relay/admin/api/app-updates/public-download', requireAdminKey, rateLi
     try {
         const body = req.body || {};
         if (String(body.app || '') !== 'omniposnative') {
-            return res.status(400).json({ success: false, message: 'Only the OmniPOS Native public download can be changed here.' });
+            return res.status(400).json({ success: false, message: 'Only the OmniPOS public download can be changed here.' });
         }
         if (typeof body.enabled !== 'boolean') {
             return res.status(400).json({ success: false, message: 'A boolean enabled value is required.' });
@@ -10634,6 +10636,73 @@ app.post('/relay/admin/api/app-updates/delete', requireAdminKey, rateLimit('app-
         else { try { fs.unlinkSync(path.join(APP_UPDATE_DIR, id + '.apk')); } catch (e) { /* wala */ } }
         res.json({ success: true });
     } catch (err) { res.status(500).json({ success: false, message: err.message }); }
+});
+// ===== SCREENSHOT / IMAGE UPLOADS =====
+// Admin page screenshots.html: i-upload ang mga screenshot/imahe; nakasave sa POSTGRES (tabelang relay_images, bytea) dahil
+// BURA ang disk ng Render sa bawat deploy. Bawat imahe ay may random na id at public na link /relay/images/<id> (walang admin key).
+const IMAGE_UPLOAD_MAX_BYTES = Math.max(1, Number(process.env.IMAGE_UPLOAD_MAX_MB || 15)) * 1024 * 1024;
+const IMAGE_MIME_OK = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
+let imageSchemaReady = null;
+async function ensureImageSchema() {
+    const pool = appUpdatePool();
+    if (!pool) return false;
+    if (!imageSchemaReady) {
+        imageSchemaReady = queryWithRetry(pool, `CREATE TABLE IF NOT EXISTS relay_images (
+            id TEXT PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL,
+            data BYTEA NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`, []).then(() => true).catch((e) => { imageSchemaReady = null; throw e; });
+    }
+    return imageSchemaReady;
+}
+function sniffImageMime(b) {
+    if (b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47) return 'image/png';
+    if (b.length > 3 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) return 'image/jpeg';
+    if (b.length > 12 && b.toString('ascii', 0, 4) === 'RIFF' && b.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+    if (b.length > 6 && b.toString('ascii', 0, 3) === 'GIF') return 'image/gif';
+    return null;
+}
+app.post('/relay/admin/api/images/upload', requireAdminKey, rateLimit('image-upload', 120, 60 * 60 * 1000),
+    express.raw({ type: '*/*', limit: IMAGE_UPLOAD_MAX_BYTES }), async (req, res) => {
+    try {
+        if (!(await ensureImageSchema())) return res.status(503).json({ success: false, message: 'No database is connected, so images cannot be stored permanently.' });
+        const buf = req.body;
+        if (!Buffer.isBuffer(buf) || buf.length < 16) return res.status(400).json({ success: false, message: 'The file is empty.' });
+        const mime = sniffImageMime(buf);
+        if (!mime || !IMAGE_MIME_OK[mime]) return res.status(400).json({ success: false, message: 'Only PNG, JPG, WEBP or GIF images are allowed.' });
+        let name = '';
+        try { name = decodeURIComponent(String(req.headers['x-filename'] || '')); } catch (e) { name = ''; }
+        name = name.replace(/[^\w.\- ()]+/g, '_').slice(0, 120) || ('image.' + IMAGE_MIME_OK[mime]);
+        const id = crypto.randomBytes(12).toString('hex');
+        await queryWithRetry(appUpdatePool(), 'INSERT INTO relay_images (id, name, mime, size, data) VALUES ($1,$2,$3,$4,$5)', [id, name, mime, buf.length, buf]);
+        res.set('Cache-Control', 'no-store');
+        res.json({ success: true, image: { id, name, mime, size: buf.length, url: '/relay/images/' + id } });
+    } catch (err) { res.status(500).json({ success: false, message: 'The image could not be saved: ' + err.message }); }
+});
+app.get('/relay/admin/api/images', requireAdminKey, async (req, res) => {
+    try {
+        if (!(await ensureImageSchema())) return res.json({ success: true, images: [], noDatabase: true });
+        const r = await queryWithRetry(appUpdatePool(), 'SELECT id, name, mime, size, created_at FROM relay_images ORDER BY created_at DESC LIMIT 500', []);
+        res.set('Cache-Control', 'no-store');
+        res.json({ success: true, totalBytes: r.rows.reduce((n, x) => n + (Number(x.size) || 0), 0), images: r.rows.map((x) => ({ id: x.id, name: x.name, mime: x.mime, size: x.size, createdAt: x.created_at, url: '/relay/images/' + x.id })) });
+    } catch (err) { res.status(500).json({ success: false, message: err.message }); }
+});
+app.post('/relay/admin/api/images/delete', requireAdminKey, rateLimit('image-delete', 120, 60 * 60 * 1000), async (req, res) => {
+    try {
+        const id = String((req.body && req.body.id) || '');
+        if (!/^[0-9a-f]{24}$/.test(id)) return res.status(400).json({ success: false, message: 'Invalid id.' });
+        if (await ensureImageSchema()) await queryWithRetry(appUpdatePool(), 'DELETE FROM relay_images WHERE id = $1', [id]);
+        res.json({ success: true });
+    } catch (err) { res.status(500).json({ success: false, message: err.message }); }
+});
+// PUBLIC: ang mismong imahe (hindi mahulaan ang id).
+app.get('/relay/images/:id', async (req, res) => {
+    try {
+        const id = String(req.params.id || '');
+        if (!/^[0-9a-f]{24}$/.test(id) || !(await ensureImageSchema())) return res.status(404).end();
+        const r = await queryWithRetry(appUpdatePool(), 'SELECT mime, data FROM relay_images WHERE id = $1', [id]);
+        if (!r.rows.length) return res.status(404).end();
+        res.set({ 'Content-Type': r.rows[0].mime, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'public, max-age=31536000, immutable', 'Content-Security-Policy': "default-src 'none'; sandbox" });
+        res.send(r.rows[0].data);
+    } catch (err) { res.status(500).end(); }
 });
 // Edit the release notes of the version that is already published (no new upload, same versionCode/APK/SHA-256).
 app.post('/relay/admin/api/app-updates/notes', requireAdminKey, rateLimit('app-update-notes', 60, 60 * 60 * 1000), async (req, res) => {
@@ -10745,10 +10814,10 @@ async function sendAppApk(id, req, res, source) {
     try {
         const meta = await loadAppUpdateMeta();
         const def = APP_UPDATE_APPS[id] || (await loadAppDefs())[id];
-        if (!def || !meta[id]) return res.status(404).json({ success: false, message: 'Wala pang naka-upload na APK.' });
+        if (!def || !meta[id]) return res.status(404).json({ success: false, message: 'No APK is available for this app yet.' });
         // Lock check first, so a locked app never costs a database read of the APK.
         if (publicAppDownloadAccess.isControlled(id, def) && !(await isAppPublicDownloadAllowed(id, def, req))) {
-            return res.status(403).json({ success: false, code: 'APP_DOWNLOAD_LOCKED', message: 'This app download is locked by RELAY Admin.' });
+            return res.status(403).json({ success: false, code: 'APP_DOWNLOAD_LOCKED', message: 'This download is not available right now.' });
         }
         let buf = null;
         if (appUpdatePool()) {
@@ -10758,7 +10827,7 @@ async function sendAppApk(id, req, res, source) {
         } else {
             try { buf = fs.readFileSync(path.join(APP_UPDATE_DIR, id + '.apk')); } catch (e) { buf = null; }
         }
-        if (!buf) return res.status(404).json({ success: false, message: 'Wala ang APK sa storage. I-upload ulit sa admin page.' });
+        if (!buf) { console.warn(`[app-download] APK for "${id}" is missing from storage; upload it again in App Updates.`); return res.status(404).json({ success: false, message: 'This download is temporarily unavailable. Please try again later.' }); }
         res.set({ 'Content-Type': 'application/vnd.android.package-archive', 'Content-Length': String(buf.length),
             'Content-Disposition': `attachment; filename="${def.fileName}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
         if (req.method !== 'HEAD' && !APP_DOWNLOAD_BOT_RE.test(String(req.get('user-agent') || ''))) {
@@ -10817,9 +10886,9 @@ function appShareEsc(t) {
 function appShareSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
 function appSharePage(def, id, m, links, locked) {
     const body = locked
-        ? `<p class="none">This app is locked by RELAY Admin and is not available for public download right now.</p>`
+        ? `<p class="none">This app is not available for download right now.</p>`
         : m
-        ? `<div class="ver">Version <b>${appShareEsc(m.versionName)}</b> · ${appShareSize(m.size)} · ${appShareEsc(new Date(m.uploadedAt).toISOString().slice(0, 10))}</div>
+        ? `<div class="ver">Version <b>${appShareEsc(m.versionName)}</b> · ${appShareSize(m.size)} · ${appShareEsc(Number.isFinite(Number(m.uploadedAt)) ? new Date(Number(m.uploadedAt)).toISOString().slice(0, 10) : '')}</div>
 <a class="btn" href="${appShareEsc(links.directUrl)}" download="${appShareEsc(def.fileName)}">⬇️ Download the APK</a>
 ${m.notes ? `<p class="notes">${appShareEsc(m.notes)}</p>` : ''}
 <ol class="steps"><li>Tap <b>Download the APK</b>.</li><li>If Android asks, allow your browser to install apps (<i>Allow from this source</i>).</li><li>Open the downloaded file and tap <b>Install</b>.</li></ol>
@@ -12953,10 +13022,12 @@ app.post('/relay/ai-assistant/complete', requireApiKey, requireAllowedDevice, ra
         return res.status(403).json({ success: false, subscriptionRequired: true, message: 'No active OmniPOS AI Assistant subscription for this device.' });
     }
     if (!isFree && !isGoogleAiConfigured()) {
-        return res.status(503).json({ success: false, message: 'Omni AI (Base/Plus/Pro) is not configured on the relay server (missing GOOGLE_AI_API_KEY in RELAY .env). Contact the developer.' });
+        console.warn('[omni-ai] Base/Plus/Pro is not configured: GOOGLE_AI_API_KEY is missing in RELAY .env.');
+        return res.status(503).json({ success: false, message: 'Omni AI is temporarily unavailable. Please try again later or contact support.' });
     }
     if (isFree && !isCfAiConfigured()) {
-        return res.status(503).json({ success: false, message: 'Omni AI Free plan is not configured on the relay server (missing CF_ACCOUNT_ID/CF_AI_API_TOKEN in RELAY .env). Contact the developer.' });
+        console.warn('[omni-ai] Free plan is not configured: CF_ACCOUNT_ID / CF_AI_API_TOKEN are missing in RELAY .env.');
+        return res.status(503).json({ success: false, message: 'Omni AI is temporarily unavailable. Please try again later or contact support.' });
     }
     const messages = Array.isArray(req.body?.messages) ? req.body.messages : null;
     if (!messages || !messages.length) return res.status(400).json({ success: false, message: 'Missing messages.' });

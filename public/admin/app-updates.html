@@ -153,7 +153,7 @@ textarea.rn:focus{outline:2px solid rgba(34,229,255,.5);outline-offset:1px;borde
       <li><b>Storage:</b> APKs are kept in the <b>database</b>, not on the Render disk (which is wiped on every redeploy).</li>
       <li><b>Signing key matters.</b> Android only accepts an update when the new APK is signed with the <b>same key</b> as the installed app. Always build with the same keystore.</li>
     </ol>
-    Public download links are checked by RELAY before every download. OmniPOS Native stays locked until you unlock its public download below. Companion APK links follow the <b>global</b> Allow/Lock switches in <a href="companion-apps.html">Companion Apps</a>; per-store overrides do not unlock anonymous public links.
+    Public download links are checked by RELAY before every download. The OmniPOS app stays locked until you unlock its public download below. Companion APK links follow the <b>global</b> Allow/Lock switches in <a href="companion-apps.html">Companion Apps</a>; per-store overrides do not unlock anonymous public links.
   </div>
 </details>
 
@@ -189,12 +189,12 @@ textarea.rn:focus{outline:2px solid rgba(34,229,255,.5);outline-offset:1px;borde
   function ago(ts){const s=Math.max(0,(Date.now()-ts)/1000);if(s<60)return 'just now';const m=s/60;if(m<60)return Math.floor(m)+' min ago';const h=m/60;if(h<48)return Math.floor(h)+' h ago';return Math.floor(h/24)+' days ago'}
   const COLORS=['#22e5ff','#7c5cff','#3ddc84','#ffc857','#ff7a90','#5aa8ff','#c084fc','#2dd4bf'];
   function colorOf(id){let h=0;for(const c of String(id))h=(h*31+c.charCodeAt(0))>>>0;return COLORS[h%COLORS.length]}
-  const GROUPS={native:{t:'OmniPOS Native app (Launcher)',ico:'🚀',d:'This is the OmniPOS app itself. When a higher versionCode is published here, phones see the update in Settings → Update this app, and it is also checked automatically when the app opens.'},
+  const GROUPS={native:{t:'OmniPOS app (Launcher)',ico:'🚀',d:'This is the OmniPOS app itself. When a higher versionCode is published here, phones see the update in Settings → Update this app, and it is also checked automatically when the app opens.'},
     companion:{t:'OmniPOS companion apps',ico:'🧩',d:'Kiosk, Kitchen, Customer Display, Price Checker and Time Clock. Users fetch them from Install other apps → Get latest online.'},
     other:{t:'Other apps',ico:'📦',d:''},
     custom:{t:'My own apps (containers)',ico:'🛠️',d:'Create a container for any app — just a name. When you upload its APK, the package and version are read automatically and it gets an update check and a share link like the others.'}};
   const ORDER=['native','companion','other','custom'];
-  const LABEL={all:'All',native:'Native',companion:'Companion',other:'Other',custom:'Custom'};
+  const LABEL={all:'All',native:'OmniPOS',companion:'Companion',other:'Other',custom:'Custom'};
   let DATA=null, filter='all', query='', busy=false;
   const picked=new Map(); // app id -> File
   const NOTES_MAX=500;
@@ -360,8 +360,8 @@ textarea.rn:focus{outline:2px solid rgba(34,229,255,.5);outline-offset:1px;borde
         const enabled=publicToggle.getAttribute('data-enabled')!=='true';
         const title=enabled?'Unlock public OmniPOS downloads?':'Lock public OmniPOS downloads?';
         const detail=enabled
-          ?'Anyone with the public pricing or share link can download the published OmniPOS Native APK.'
-          :'The pricing-page link, share page, direct APK route, and update check will stop serving OmniPOS Native.';
+          ?'Anyone with the public pricing or share link can download the published OmniPOS APK.'
+          :'The pricing-page link, share page, direct APK route, and update check will stop serving the OmniPOS app.';
         if(!await ask(title,detail,enabled?'Unlock':'Lock',!enabled))return;
         publicToggle.disabled=true;
         try{

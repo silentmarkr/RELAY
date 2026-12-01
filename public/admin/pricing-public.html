@@ -25,6 +25,8 @@ header.hero{position:relative;isolation:isolate;overflow:hidden;background:linea
 .hero .wrap{position:relative}
 .eyebrow{margin:0 0 10px;color:var(--brand);font-size:11px;font-weight:800;letter-spacing:.15em;text-transform:uppercase}
 .hero .eyebrow{color:#9fc5ff}
+.homelink{display:inline-block;margin:0 0 14px;color:#cfe0ff;font-size:13px;font-weight:700;text-decoration:none}
+.homelink:hover{text-decoration:underline}
 .hero h1{margin:0 0 12px;font-size:clamp(32px,5vw,52px);letter-spacing:-.045em;line-height:1.04}
 .hero p{margin:0;max-width:760px;color:#d1e1f7;font-size:clamp(15px,2vw,18px)}
 .hero .meta{margin-top:22px;display:flex;flex-wrap:wrap;gap:9px;align-items:center;font-size:12px;color:#cfe0ff}
@@ -171,11 +173,12 @@ footer{margin:42px 0 0;padding:22px 0 34px;border-top:1px solid var(--line);colo
 <body>
 <header class="hero"><div class="wrap">
   <div class="hero-copy">
+    <a class="homelink" href="/">&larr; OmniPOS home</a>
     <p class="eyebrow">Clear pricing · built for your business</p>
     <h1>OmniPOS pricing</h1>
     <p>Point-of-sale and business management software for retail and food businesses in the Philippines. Pay once for modules, or subscribe only to what you use. All prices are in Philippine pesos (PHP).</p>
   </div>
-  <div class="meta"><span class="pill">No login needed</span><span class="pill" id="pm"></span><span id="upd"></span></div>
+  <div class="meta"><span class="pill" id="pm"></span><span id="upd"></span></div>
 </div></header>
 
 <nav class="tabs" aria-label="Pricing sections"><div class="wrap" id="tabs">
@@ -204,9 +207,9 @@ footer{margin:42px 0 0;padding:22px 0 34px;border-top:1px solid var(--line);colo
 
   <section id="ai"><div class="section-head"><div><p class="eyebrow">On-demand assistance</p><h2>OmniPOS AI</h2><p class="sub">The AI Assistant subscription includes base monthly credits. Plans and packs add more credits.</p></div></div><div class="grid" id="aiGrid"></div></section>
 
-  <section id="downloads"><div class="section-head"><div><p class="eyebrow">Android apps</p><h2>OmniPOS &amp; companion app downloads</h2><p class="sub">Download the published app for your store. A download button appears only when the APK is published and unlocked in RELAY Admin.</p></div></div>
+  <section id="downloads"><div class="section-head"><div><p class="eyebrow">Android apps</p><h2>OmniPOS &amp; companion app downloads</h2><p class="sub">Download the latest version of the app for your store. Apps that are not yet available are marked below.</p></div></div>
     <div class="grid" id="downloadGrid" aria-live="polite"></div>
-    <p class="note" style="margin-top:12px">OmniPOS Native access is controlled in App Updates. Companion downloads follow the global Allow/Lock setting in Companion Apps; per-store overrides do not unlock anonymous public links.</p>
+    <p class="note" style="margin-top:12px">Downloads are offered only for apps that are currently published and available.</p>
   </section>
 
   <section id="calculator"><div class="section-head"><div><p class="eyebrow">Interactive estimate</p><h2>Build your own plan</h2><p class="sub">Add a module, theme, or subscription from its pricing card, or choose below. The estimate compares one-time items bought separately with available bundles.</p></div></div>
@@ -229,7 +232,7 @@ footer{margin:42px 0 0;padding:22px 0 34px;border-top:1px solid var(--line);colo
     <div class="card contact-details" id="contactCard" aria-live="polite"></div>
   </section>
 </main>
-<footer><div class="wrap footer-inner"><span>Prices are in PHP and may change. The amount shown at checkout inside OmniPOS is the amount charged. Bundles and subscription prices shown here are the current live prices.</span><nav class="footer-links" aria-label="Legal policies"><a href="/terms">Terms of Service</a><a href="/privacy">Privacy Policy</a><a href="/refund">Refund Policy</a></nav></div></footer>
+<footer><div class="wrap footer-inner"><span>Prices are in PHP and may change. The amount shown at checkout inside OmniPOS is the amount charged. Bundles and subscription prices shown here are the current live prices.</span><nav class="footer-links" aria-label="Legal policies"><a href="/">Home</a><a href="/terms">Terms of Service</a><a href="/privacy">Privacy Policy</a><a href="/refund">Refund Policy</a></nav></div></footer>
 
 <script>
 window.__PRICING__ = /*__DATA__*/null;
@@ -307,11 +310,11 @@ function renderPublicDownloads(apps){
       card.appendChild(button);
       if(shareUrl)card.appendChild(h('a',{class:'download-details',href:shareUrl,target:'_blank',rel:'noopener'},['Version details and SHA-256']));
     }else if(app.locked){
-      card.appendChild(h('span',{class:'download-status locked',text:'🔒 Locked by RELAY Admin'}));
-      card.appendChild(h('p',{text:'The APK is not available for public download while locked.'}));
+      card.appendChild(h('span',{class:'download-status locked',text:'🔒 Not available right now'}));
+      card.appendChild(h('p',{text:'This download is not open to the public at the moment. Please contact us for access.'}));
     }else if(!app.published){
-      card.appendChild(h('span',{class:'download-status pending',text:'Not published yet'}));
-      card.appendChild(h('p',{text:'No current APK is available in RELAY.'}));
+      card.appendChild(h('span',{class:'download-status pending',text:'Coming soon'}));
+      card.appendChild(h('p',{text:'This app will be available for download soon.'}));
     }else{
       card.appendChild(h('span',{class:'download-status pending',text:'Temporarily unavailable'}));
       card.appendChild(h('p',{text:'Refresh the page and try again shortly.'}));
@@ -333,7 +336,7 @@ function loadPublicDownloads(){
     renderPublicDownloads(j.apps);
   }).catch(function(){
     if(seq!==downloadRefreshSeq)return;
-    clear(grid);grid.appendChild(h('div',{class:'empty',text:'Download availability is temporarily unavailable. Please refresh and try again.'}));
+    clear(grid);var failBox=h('div',{class:'empty'},[h('span',{text:'Downloads are temporarily unavailable. '}),h('a',{href:'#downloads',text:'Try again'})]);failBox.lastChild.addEventListener('click',function(ev){ev.preventDefault();loadPublicDownloads()});grid.appendChild(failBox);
   });
 }
 function addEstimateButton(card,selected,available,onClick){
@@ -575,6 +578,7 @@ function spy(){var links=[].slice.call(document.querySelectorAll('#tabs a'));
   var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){links.forEach(function(a){var active=a.getAttribute('href')==='#'+e.target.id;a.className=active?'on':'';if(active)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current')})}})},{rootMargin:'-40% 0px -55% 0px'});
   document.querySelectorAll('section').forEach(function(s){io.observe(s)})}
 setupPricingTabs();theme();spy();loadPublicDownloads();
+document.addEventListener('visibilitychange',function(){if(!document.hidden)loadPublicDownloads()});
 if(D&&D.success)start();
 else fetch('/relay/public/pricing').then(function(r){if(!r.ok)throw new Error('Pricing request failed');return r.json()}).then(function(j){D=j;start()}).catch(function(){D=null;start()});
 })();
