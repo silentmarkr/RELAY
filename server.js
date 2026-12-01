@@ -6130,6 +6130,27 @@ function requireAdminKey(req, res, next) {
 app.use('/relay/admin', express.static(path.join(__dirname, 'public', 'admin')));
 
 // ===================================================================
+// PUBLIC PRICING PAGE (walang login) — /pricing, JSON: /relay/public/pricing  (HUWAG gamitin ang /relay/pricing: API-key endpoint iyon ng mga client)
+// Read-only; kinukuha ang LIVE na presyo (kasama ang admin overrides) kaya sumusunod agad kapag binago sa admin.
+// Walang internal data na inilalabas (tingnan ang public-pricing.js).
+// ===================================================================
+require('./public-pricing').register(app, {
+    getFeatureCatalog: () => FEATURE_CATALOG,
+    getModulePlans: () => MODULE_SUBSCRIPTION_PLANS,
+    getCloudPlans: () => CLOUD_BACKUP_PLANS,
+    getUpgradeTiers: () => UPGRADE_TIERS,
+    getAvailability: (id) => getFeatureAvailabilityEffective(id),
+    getCloudTokenPackages: () => getCloudTokenPackages(),
+    listAiTiers: async () => (pgPoolDevices ? await listRelayAiTiers(true) : []),
+    listAiExtraPacks: async () => (pgPoolDevices
+        ? (await pgPoolDevices.query(`SELECT id, name, credits, daily_bonus, price_tokens, sort_order, enabled FROM relay_ai_extra_packs WHERE enabled = TRUE ORDER BY sort_order ASC, price_tokens ASC`)).rows.map(mapRelayAiExtraPackRow)
+        : []),
+    getBillingDays: () => ({ monthly: CLOUD_BACKUP_BILLING_DAYS.monthly, yearly: CLOUD_BACKUP_BILLING_DAYS.yearly })
+}, { rateLimit });
+// Public legal pages (walang login): /terms, /privacy, /refund — ginagamit ng /pricing "Contact and policies" at ng payment-provider review.
+require('./legal-pages').register(app, { rateLimit });
+
+// ===================================================================
 // RELAY PUBLIC URL CHECKER
 // Kapag nagpalit ng Render (public) URL ang RELAY, maraming lugar ang
 // nakatali sa lumang URL: ang webhook sa payment dashboard, ang RELAY_URL
