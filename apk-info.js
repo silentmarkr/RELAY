@@ -11,7 +11,7 @@ function readZipEntry(buf, wanted) {
     for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i--) {
         if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
     }
-    if (eocd < 0) throw new Error('Hindi valid na APK/zip (walang central directory).');
+    if (eocd < 0) throw new Error('Not a valid APK/zip file (no central directory).');
     const count = buf.readUInt16LE(eocd + 10);
     let p = buf.readUInt32LE(eocd + 16);
     for (let n = 0; n < count; n++) {
@@ -22,12 +22,12 @@ function readZipEntry(buf, wanted) {
         const local = buf.readUInt32LE(p + 42);
         const name = buf.toString('utf8', p + 46, p + 46 + nameLen);
         if (name === wanted) {
-            if (buf.readUInt32LE(local) !== 0x04034b50) throw new Error('Sira ang zip entry.');
+            if (buf.readUInt32LE(local) !== 0x04034b50) throw new Error('Corrupted zip entry.');
             const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
             const data = buf.subarray(start, start + compSize);
             if (method === 0) return Buffer.from(data);
             if (method === 8) return zlib.inflateRawSync(data);
-            throw new Error('Hindi suportadong compression sa APK.');
+            throw new Error('Unsupported compression inside the APK.');
         }
         p += 46 + nameLen + extraLen + commentLen;
     }
@@ -35,7 +35,7 @@ function readZipEntry(buf, wanted) {
 }
 
 function parseManifest(x) {
-    if (x.length < 16 || x.readUInt16LE(0) !== 0x0003) throw new Error('Hindi binary AndroidManifest ang laman.');
+    if (x.length < 16 || x.readUInt16LE(0) !== 0x0003) throw new Error('AndroidManifest is not in binary format.');
     let strings = [], resIds = [];
     let p = x.readUInt16LE(2);
     const end = Math.min(x.length, x.readUInt32LE(4));
@@ -79,15 +79,15 @@ function parseManifest(x) {
         }
         p += size;
     }
-    throw new Error('Walang <manifest> sa AndroidManifest.');
+    throw new Error('No <manifest> element found in AndroidManifest.');
 }
 
 /** @returns {{packageName:string, versionCode:number, versionName:string}} */
 function readApkInfo(buf) {
     const xml = readZipEntry(buf, 'AndroidManifest.xml');
-    if (!xml) throw new Error('Walang AndroidManifest.xml sa loob. Hindi ito APK.');
+    if (!xml) throw new Error('No AndroidManifest.xml inside — this is not an APK.');
     const m = parseManifest(xml);
-    if (!m.packageName || !Number.isInteger(m.versionCode) || m.versionCode < 1) throw new Error('Hindi mabasa ang package/versionCode sa APK.');
+    if (!m.packageName || !Number.isInteger(m.versionCode) || m.versionCode < 1) throw new Error('Could not read the package/versionCode from the APK.');
     return { packageName: m.packageName, versionCode: m.versionCode, versionName: String(m.versionName || m.versionCode).slice(0, 30) };
 }
 

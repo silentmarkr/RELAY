@@ -1,144 +1,426 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#05070d"><title>App Updates — RELAY Admin</title>
 <style>
-:root{color-scheme:dark;--bg:#05070d;--card:#101625;--line:#26334f;--text:#eafcff;--muted:#9aabc9;--accent:#22e5ff;--green:#3ddc84;--red:#ff5c72;--amber:#ffc857}
+:root{color-scheme:dark;--bg:#05070d;--bg2:#080c16;--card:#0e1423;--card2:#121a2e;--line:#232f4a;--line2:#2f4066;--text:#eafcff;--muted:#93a5c6;--dim:#6c7fa3;--accent:#22e5ff;--accent2:#7c5cff;--green:#3ddc84;--red:#ff5c72;--amber:#ffc857;--r:14px;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
-main{max-width:760px;margin:0 auto;padding:18px 14px 60px}
-a{color:var(--accent)}h1{font-size:1.4rem;margin:.4rem 0}h2{font-size:1.05rem;margin:0 0 10px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:14px 0}
-.field{display:flex;flex-direction:column;gap:4px;font-size:.85rem;color:var(--muted);margin:8px 0}
-input,textarea{background:#0a0f1c;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit;width:100%}
-textarea{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.82rem;min-height:340px;resize:vertical}
-button{background:#16213a;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px 16px;font:inherit;cursor:pointer}
-button.primary{background:var(--accent);color:#04222a;border-color:var(--accent);font-weight:700}
-button:disabled{opacity:.5;cursor:not-allowed}
-.small{font-size:.8rem;color:var(--muted)}
-.notice{margin:10px 0;padding:9px 12px;border-radius:8px;background:#0a1a14;border:1px solid #1f5a3d;color:var(--green);display:none}
-.notice.error{background:#2a0e14;border-color:#7a2230;color:var(--red)}.notice.show{display:block}
-.warn{background:#2a2108;border:1px solid #6b5514;color:var(--amber);padding:9px 12px;border-radius:8px;margin:10px 0}
-.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:.8rem;border:1px solid var(--line)}
-.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.8rem;word-break:break-all}
-.share{margin:10px 0;padding:10px 12px;border:1px dashed var(--line);border-radius:8px}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:radial-gradient(900px 420px at 85% -10%,rgba(124,92,255,.14),transparent 60%),radial-gradient(800px 380px at -5% 0,rgba(34,229,255,.10),transparent 55%),var(--bg);min-height:100vh}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+main{max-width:1120px;margin:0 auto;padding:16px 14px 90px}
+button{font:inherit;color:var(--text);cursor:pointer}
+button:disabled{opacity:.45;cursor:not-allowed}
+.mono{font-family:var(--mono);font-size:.78rem;word-break:break-all}
+.muted{color:var(--muted)}.dim{color:var(--dim)}
+.btn{display:inline-flex;align-items:center;gap:7px;background:var(--card2);border:1px solid var(--line2);border-radius:10px;padding:9px 14px;font-weight:600;font-size:.88rem;transition:border-color .15s,background .15s,transform .05s}
+.btn:hover:not(:disabled){border-color:var(--accent);background:#16213a}
+.btn:active:not(:disabled){transform:translateY(1px)}
+.btn.primary{background:linear-gradient(135deg,var(--accent),#5aa8ff);color:#04222a;border-color:transparent;font-weight:800}
+.btn.primary:hover:not(:disabled){filter:brightness(1.08);background:linear-gradient(135deg,var(--accent),#5aa8ff)}
+.btn.danger{color:#ffb3be;border-color:#5a2230}.btn.danger:hover:not(:disabled){border-color:var(--red);background:#2a0e14}
+.btn.ghost{background:transparent}
+.btn.sm{padding:6px 10px;font-size:.8rem;border-radius:8px}
+/* top bar */
+.top{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.crumb{font-size:.85rem}
+.pill{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line2);border-radius:999px;padding:5px 12px;font-size:.78rem;font-weight:600;color:var(--muted);background:rgba(255,255,255,.02)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--dim)}
+.pill.on{color:var(--green);border-color:rgba(61,220,132,.4)}.pill.on .dot{background:var(--green);box-shadow:0 0 10px var(--green)}
+.pill.err{color:var(--red);border-color:rgba(255,92,114,.4)}.pill.err .dot{background:var(--red)}
+.hero{display:flex;gap:14px;align-items:center;margin:8px 0 14px}
+.hero .ico{width:52px;height:52px;border-radius:15px;display:grid;place-items:center;font-size:26px;background:linear-gradient(135deg,rgba(34,229,255,.25),rgba(124,92,255,.25));border:1px solid var(--line2);flex:0 0 52px}
+h1{font-size:1.55rem;margin:0;letter-spacing:.005em}
+.hero p{margin:2px 0 0;color:var(--muted);font-size:.9rem}
+h2{font-size:1rem;margin:0}
+.panel{background:linear-gradient(180deg,var(--card),var(--bg2));border:1px solid var(--line);border-radius:var(--r);padding:16px}
+/* auth */
+#authCard .row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+#authCard label{flex:1 1 260px;display:flex;flex-direction:column;gap:5px;font-size:.8rem;color:var(--muted)}
+input[type=password],input[type=text],input[type=search]{background:#080d1a;color:var(--text);border:1px solid var(--line2);border-radius:10px;padding:11px 12px;font:inherit;width:100%}
+input:focus{outline:2px solid rgba(34,229,255,.5);outline-offset:1px;border-color:var(--accent)}
+/* how it works */
+details.how{margin:14px 0;border:1px solid #5b4a14;background:linear-gradient(180deg,#241d08,#171306);border-radius:var(--r);padding:0}
+details.how summary{cursor:pointer;list-style:none;padding:12px 16px;font-weight:700;color:var(--amber);display:flex;align-items:center;gap:8px}
+details.how summary::-webkit-details-marker{display:none}
+details.how summary::after{content:"▾";margin-left:auto;transition:transform .2s}
+details.how[open] summary::after{transform:rotate(180deg)}
+.how .body{padding:0 16px 14px;color:#e9d9a6;font-size:.88rem}
+.how ol{margin:6px 0 8px;padding-left:20px}.how li{margin:4px 0}
+.how code{background:rgba(255,255,255,.08);padding:1px 6px;border-radius:5px;font-family:var(--mono);font-size:.8rem}
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:14px 0}
+.stat{background:linear-gradient(180deg,var(--card),var(--bg2));border:1px solid var(--line);border-radius:var(--r);padding:12px 14px}
+.stat .k{font-size:.72rem;letter-spacing:.09em;text-transform:uppercase;color:var(--dim);font-weight:700}
+.stat .v{font-size:1.6rem;font-weight:800;margin-top:2px;font-variant-numeric:tabular-nums}
+.stat .s{font-size:.76rem;color:var(--muted)}
+.stat.warn .v{color:var(--amber);font-size:1.05rem;line-height:1.6}
+/* toolbar */
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:6px 0 4px;position:sticky;top:0;z-index:20;background:linear-gradient(180deg,var(--bg) 70%,transparent);padding:8px 0}
+.toolbar .search{flex:1 1 220px;position:relative}
+.toolbar .search input{padding-left:36px}
+.toolbar .search::before{content:"🔎";position:absolute;left:11px;top:50%;transform:translateY(-50%);font-size:.85rem;opacity:.7}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1px solid var(--line2);background:transparent;border-radius:999px;padding:6px 13px;font-size:.8rem;font-weight:600;color:var(--muted)}
+.chip[aria-pressed=true]{background:rgba(34,229,255,.14);border-color:var(--accent);color:var(--accent)}
+.chip .n{opacity:.7;margin-left:4px}
+/* sections + cards */
+.sec{margin:22px 0 8px}
+.sec h2{display:flex;align-items:center;gap:8px;font-size:1.05rem}
+.sec p{margin:3px 0 0;color:var(--muted);font-size:.85rem;max-width:80ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(480px,1fr));gap:14px;margin-top:12px}
+@media(max-width:560px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}
+.app{background:linear-gradient(180deg,var(--card),var(--bg2));border:1px solid var(--line);border-radius:var(--r);padding:16px;display:flex;flex-direction:column;gap:12px;transition:border-color .2s,box-shadow .2s}
+.app:hover{border-color:var(--line2);box-shadow:0 18px 40px -26px rgba(34,229,255,.35)}
+.app.live{border-top:2px solid var(--green)}.app.empty{border-top:2px dashed var(--line2)}
+.ah{display:flex;gap:12px;align-items:center}
+.av{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-weight:800;font-size:1.05rem;color:#04222a;flex:0 0 44px}
+.ah .t{flex:1;min-width:0}
+.ah .t strong{display:block;font-size:1.02rem;overflow-wrap:anywhere}
+.ah .t .pk{font-size:.74rem;color:var(--dim)}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:3px 11px;border-radius:999px;font-size:.76rem;font-weight:700;border:1px solid var(--line2);white-space:nowrap}
+.badge.live{color:var(--green);border-color:rgba(61,220,132,.45);background:rgba(61,220,132,.08)}
+.badge.none{color:var(--amber);border-color:rgba(255,200,87,.4);background:rgba(255,200,87,.07)}
+.meta{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+@media(max-width:560px){.meta{grid-template-columns:repeat(2,1fr)}}
+.m{background:rgba(255,255,255,.025);border:1px solid var(--line);border-radius:10px;padding:8px 10px;min-width:0}
+.m .k{font-size:.66rem;letter-spacing:.09em;text-transform:uppercase;color:var(--dim);font-weight:700}
+.m .v{font-weight:700;font-size:.92rem;overflow-wrap:anywhere}.m .v small{font-weight:500;color:var(--muted);font-size:.74rem}
+.line{display:flex;gap:8px;align-items:center;background:#080d1a;border:1px solid var(--line);border-radius:10px;padding:7px 8px 7px 12px;min-width:0}
+.line .lb{font-size:.66rem;letter-spacing:.09em;text-transform:uppercase;color:var(--dim);font-weight:700;flex:0 0 auto;min-width:62px}
+.line .mono{flex:1;min-width:0;color:#bfe9f2;max-height:3.2em;overflow:hidden}
+.blk{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:rgba(255,255,255,.018)}
+.blk h3{margin:0 0 8px;font-size:.72rem;letter-spacing:.09em;text-transform:uppercase;color:var(--dim)}
+.links{display:flex;flex-direction:column;gap:6px}
+.dl{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline}
+.dl b{font-size:1.35rem;font-variant-numeric:tabular-nums}.dl span{font-size:.8rem;color:var(--muted)}
+.bar{display:flex;height:7px;border-radius:99px;overflow:hidden;background:#0a0f1c;margin:8px 0 4px;border:1px solid var(--line)}
+.bar i{display:block;height:100%}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.76rem;color:var(--muted)}
+.legend em{font-style:normal;display:inline-flex;align-items:center;gap:6px}.legend em::before{content:"";width:9px;height:9px;border-radius:3px;background:var(--c)}
+/* dropzone */
+.drop{border:1.5px dashed var(--line2);border-radius:12px;padding:14px;text-align:center;cursor:pointer;background:rgba(34,229,255,.03);transition:border-color .15s,background .15s}
+.drop:hover,.drop.over{border-color:var(--accent);background:rgba(34,229,255,.09)}
+.drop .big{font-size:1.5rem}.drop .l1{font-weight:700;font-size:.9rem}.drop .l2{font-size:.76rem;color:var(--muted)}
+.drop.has{border-style:solid;border-color:rgba(61,220,132,.5);background:rgba(61,220,132,.06)}
+.drop input{display:none}
+.prog{height:8px;border-radius:99px;background:#0a0f1c;border:1px solid var(--line);overflow:hidden;display:none}
+.prog.on{display:block}.prog i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--accent2));transition:width .15s}
+.ptxt{font-size:.78rem;color:var(--muted);min-height:1.1em}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.acts .sp{flex:1}
+/* release notes */
+textarea.rn{width:100%;min-height:74px;resize:vertical;background:#080d1a;color:var(--text);border:1px solid var(--line2);border-radius:10px;padding:10px 12px;font:inherit;font-size:.88rem;line-height:1.45}
+textarea.rn:focus{outline:2px solid rgba(34,229,255,.5);outline-offset:1px;border-color:var(--accent)}
+.rnl{display:flex;flex-direction:column;gap:5px;font-size:.78rem;color:var(--muted)}
+.rnl .cnt{align-self:flex-end;font-size:.72rem;color:var(--dim);font-variant-numeric:tabular-nums}
+.rnl .cnt.near{color:var(--amber)}
+.blk .bh{display:flex;align-items:center;gap:8px;margin-bottom:8px}.blk .bh h3{margin:0;flex:1}
+/* new container */
+.newc{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:10px}
+.newc label{flex:1 1 260px;display:flex;flex-direction:column;gap:5px;font-size:.8rem;color:var(--muted)}
+/* toast + modal */
+#toasts{position:fixed;right:14px;bottom:76px;z-index:2500;display:flex;flex-direction:column;gap:8px;max-width:min(420px,calc(100vw - 28px))}
+.toast{background:#0b101c;border:1px solid var(--line2);border-left:4px solid var(--green);border-radius:10px;padding:10px 14px;font-size:.88rem;box-shadow:0 18px 40px -16px #000;animation:in .2s ease}
+.toast.bad{border-left-color:var(--red)}
+@keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+#modal{position:fixed;inset:0;z-index:3200;display:none;align-items:center;justify-content:center;padding:14px;background:rgba(2,4,9,.74);backdrop-filter:blur(5px)}
+#modal.open{display:flex}
+#modal .box{width:min(440px,100%);background:#0b101c;border:1.5px solid var(--line2);border-radius:16px;padding:20px;box-shadow:0 30px 80px -20px #000}
+#modal h3{margin:0 0 8px;font-size:1.1rem}#modal p{margin:0 0 16px;color:var(--muted);font-size:.9rem}
+#modal .acts{justify-content:flex-end}
+.skel{height:130px;border-radius:var(--r);background:linear-gradient(90deg,var(--card) 25%,var(--card2) 50%,var(--card) 75%);background-size:200% 100%;animation:sh 1.3s infinite}
+@keyframes sh{to{background-position:-200% 0}}
+.gate{text-align:center;padding:34px 12px;color:var(--muted)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style><link rel="stylesheet" href="admin-ui.css">
 <script src="admin-ui.js" defer></script>
 </head><body><main>
-<p><a href="index.html#system">← RELAY Admin</a></p>
-<h1>📲 App Updates (APK)</h1>
-<p class="small">Dito mo ina-upload ang lahat ng APK na dina-download ng mga app mula sa RELAY. Bawat na-upload ay may <b>share link</b> din (makikita sa ilalim ng bawat app) na puwede mong ibigay kahit kanino para ma-download at ma-install ang mismong app: ang <b>OmniPOS Native app</b> mismo, ang <b>5 companion apps</b> (Settings → Install other apps → Get latest online) at ang WorkShiftData.</p>
-<div class="warn">I-upload lang dito ang bagong <b>.apk</b>: kusa nang binabasa ng RELAY ang package, versionCode at versionName sa loob nito, kaya wala ka nang ibang ilalagay. Sa app (Settings → Check for app update, o Install other apps → Get latest online), makikita ng user kung mas mataas ang <code>versionCode</code> (nasa <code>app/build.gradle</code>; dapat mas mataas sa dati) kaysa sa naka-install, at madi-download at mai-install nila ito. Naka-save ang APK sa <b>database</b> (hindi sa disk ng Render, na nabubura kapag nag-redeploy). <b>Mahalaga:</b> tatanggapin lang ng Android ang update kung <b>pareho ang signing key</b> ng bagong APK at ng naka-install na app: laging i-build gamit ang parehong keystore/computer.</div>
+<div class="top">
+  <a class="crumb" href="index.html#system">← RELAY Admin</a>
+  <span id="conn" class="pill"><i class="dot"></i><span>Not connected</span></span>
+</div>
 
-<section class="card"><h2>Admin authentication</h2>
-<label class="field">RELAY admin key<input id="adminKey" type="password" autocomplete="current-password" placeholder="Enter ADMIN_KEY"></label>
-<button id="connectBtn">Connect</button></section>
+<div class="hero">
+  <div class="ico" aria-hidden="true">📲</div>
+  <div><h1>App Updates</h1><p>Publish APKs that your apps download from RELAY, and share install links with anyone.</p></div>
+</div>
 
-<div id="notice" class="notice" role="status"></div>
+<details class="how">
+  <summary>⚠️ How publishing works — read before uploading</summary>
+  <div class="body">
+    <ol>
+      <li><b>Upload only the new .apk.</b> RELAY reads the package name, <code>versionCode</code> and <code>versionName</code> from inside the file, so there is nothing else to fill in.</li>
+      <li><b>Users see the update</b> in the app (Settings → Check for app update, or Install other apps → Get latest online) when the new <code>versionCode</code> is higher than the installed one. Set it in <code>app/build.gradle</code> and always raise it.</li>
+      <li><b>Storage:</b> APKs are kept in the <b>database</b>, not on the Render disk (which is wiped on every redeploy).</li>
+      <li><b>Signing key matters.</b> Android only accepts an update when the new APK is signed with the <b>same key</b> as the installed app. Always build with the same keystore.</li>
+    </ol>
+    Every uploaded app also gets a <b>share link</b> you can give to anyone to download and install it: the OmniPOS Native app itself, the companion apps, and WorkShiftData.
+  </div>
+</details>
 
-<p class="small" id="store"></p>
-<div id="apps"></div>
+<section id="authCard" class="panel">
+  <h2 style="margin-bottom:10px">🔐 Admin authentication</h2>
+  <div class="row">
+    <label>RELAY admin key<input id="adminKey" type="password" autocomplete="current-password" placeholder="Enter ADMIN_KEY"></label>
+    <button id="connectBtn" class="btn primary">Connect</button>
+  </div>
+</section>
+
+<div id="content" style="display:none">
+  <div class="stats" id="stats"></div>
+  <div class="toolbar">
+    <div class="search"><input id="q" type="search" placeholder="Search apps by name, package or version…" aria-label="Search apps"></div>
+    <div class="chips" id="chips" role="group" aria-label="Filter by group"></div>
+    <button id="refreshBtn" class="btn ghost sm" title="Reload">↻ Refresh</button>
+    <button id="lockBtn" class="btn ghost sm" title="Forget the admin key in this tab">Disconnect</button>
+  </div>
+  <div id="apps"></div>
+</div>
+
+<div id="toasts" aria-live="polite"></div>
+<div id="modal" role="dialog" aria-modal="true" aria-labelledby="mTitle"><div class="box"><h3 id="mTitle"></h3><p id="mBody"></p><div class="acts"><button class="btn" id="mNo">Cancel</button><button class="btn primary" id="mYes">Confirm</button></div></div></div>
 
 <script>
 (function(){
+  'use strict';
   const $=id=>document.getElementById(id);
-  function say(m,bad){const n=$('notice');n.textContent=m;n.className='notice show'+(bad?' error':'')}
+  const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const mb=n=>n>=1048576?(n/1048576).toFixed(2)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+  const when=ts=>{const d=new Date(ts);return isNaN(d)?'—':d.toLocaleString()};
+  function ago(ts){const s=Math.max(0,(Date.now()-ts)/1000);if(s<60)return 'just now';const m=s/60;if(m<60)return Math.floor(m)+' min ago';const h=m/60;if(h<48)return Math.floor(h)+' h ago';return Math.floor(h/24)+' days ago'}
+  const COLORS=['#22e5ff','#7c5cff','#3ddc84','#ffc857','#ff7a90','#5aa8ff','#c084fc','#2dd4bf'];
+  function colorOf(id){let h=0;for(const c of String(id))h=(h*31+c.charCodeAt(0))>>>0;return COLORS[h%COLORS.length]}
+  const GROUPS={native:{t:'OmniPOS Native app (Launcher)',ico:'🚀',d:'This is the OmniPOS app itself. When a higher versionCode is published here, phones see the update in Settings → Update this app, and it is also checked automatically when the app opens.'},
+    companion:{t:'OmniPOS companion apps',ico:'🧩',d:'Kiosk, Kitchen, Customer Display, Price Checker and Time Clock. Users fetch them from Install other apps → Get latest online.'},
+    other:{t:'Other apps',ico:'📦',d:''},
+    custom:{t:'My own apps (containers)',ico:'🛠️',d:'Create a container for any app — just a name. When you upload its APK, the package and version are read automatically and it gets an update check and a share link like the others.'}};
+  const ORDER=['native','companion','other','custom'];
+  const LABEL={all:'All',native:'Native',companion:'Companion',other:'Other',custom:'Custom'};
+  let DATA=null, filter='all', query='', busy=false;
+  const picked=new Map(); // app id -> File
+  const NOTES_MAX=500;
+  const upNotes=new Map(); // app id -> release-notes draft typed next to the upload (kept while the cards re-render)
+  const editNotes=new Map(); // app id -> draft of the "Edit notes" box (a key exists only while that box is open)
+
+  /* ---------- helpers ---------- */
+  function toast(m,bad){const t=document.createElement('div');t.className='toast'+(bad?' bad':'');t.textContent=m;$('toasts').appendChild(t);setTimeout(()=>{t.style.opacity='0';t.style.transition='opacity .3s';setTimeout(()=>t.remove(),320)},bad?6500:3600)}
+  function ask(title,body,yes,danger){return new Promise(res=>{
+    $('mTitle').textContent=title;$('mBody').textContent=body;const y=$('mYes');y.textContent=yes||'Confirm';y.className='btn '+(danger?'danger':'primary');
+    const m=$('modal');m.classList.add('open');y.focus();
+    const done=v=>{m.classList.remove('open');y.onclick=n.onclick=null;document.removeEventListener('keydown',kd);res(v)};
+    const n=$('mNo');y.onclick=()=>done(true);n.onclick=()=>done(false);
+    const kd=e=>{if(e.key==='Escape')done(false)};document.addEventListener('keydown',kd);
+  })}
+  async function copy(text,label){try{await navigator.clipboard.writeText(text);toast((label||'Link')+' copied.')}catch(_){window.prompt('Copy:',text)}}
+  function setConn(state,text){const c=$('conn');c.className='pill '+(state||'');c.querySelector('span').textContent=text}
   async function api(p,method,body){
     const r=await fetch(p,{method,headers:{'x-relay-admin-key':$('adminKey').value,'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});
     let j={};try{j=await r.json()}catch(_){}
     if(!r.ok||j.success===false){const e=new Error(j.message||('HTTP '+r.status));e.status=r.status;throw e}
     return j;
   }
-  const mb=n=>(n>=1048576?(n/1048576).toFixed(2)+' MB':Math.max(1,Math.round(n/1024))+' KB');
-  const esc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  let storageInfo='';
-  function dlHtml(a){
-    const d=a.downloads||{total:0,share:0,app:0,current:0,lastAt:0};
-    if(!d.total)return '<p class="small">📥 Wala pang download.</p>';
-    return '<p class="small">📥 Downloads: <b>'+esc(d.total)+'</b> kabuuan'+(a.current?' · <b>'+esc(d.current)+'</b> sa v'+esc(a.current.versionName):'')
-      +' · share link '+esc(d.share)+' · sa loob ng app '+esc(d.app)+' · huli: '+esc(new Date(d.lastAt).toLocaleString())+' <button class="rst">↺ I-reset</button></p>';
+
+  /* ---------- render ---------- */
+  function statsHtml(j){
+    const apps=j.apps, live=apps.filter(a=>a.current).length, dls=apps.reduce((s,a)=>s+((a.downloads&&a.downloads.total)||0),0);
+    const pg=/^postgres/i.test(j.storage||'');
+    return '<div class="stat"><div class="k">Apps</div><div class="v">'+apps.length+'</div><div class="s">registered in RELAY</div></div>'
+      +'<div class="stat"><div class="k">Published</div><div class="v">'+live+'<span class="dim" style="font-size:1rem"> / '+apps.length+'</span></div><div class="s">with an APK online</div></div>'
+      +'<div class="stat"><div class="k">Downloads</div><div class="v">'+dls.toLocaleString()+'</div><div class="s">all apps, all versions</div></div>'
+      +'<div class="stat'+(pg?'':' warn')+'"><div class="k">Storage</div>'+(pg?'<div class="v" style="font-size:1.15rem;line-height:2">PostgreSQL</div><div class="s">persistent · max '+esc(j.maxMb)+' MB per APK</div>':'<div class="v">Local disk</div><div class="s">⚠️ wiped on redeploy · max '+esc(j.maxMb)+' MB per APK</div>')+'</div>';
   }
   function cardHtml(a){
-    const cur=a.current;
-    const curTxt=cur?('Kasalukuyang nasa RELAY: <b>'+esc(cur.versionName)+'</b> (versionCode '+esc(cur.versionCode)+') · '+mb(cur.size)+' · '+esc(new Date(cur.uploadedAt).toLocaleString())+'<br>SHA-256: <span class="mono">'+esc(cur.sha256)+'</span>'):'Wala pang naka-upload na APK.';
-    return '<section class="card" data-app="'+esc(a.id)+'"><h2>'+esc(a.label)+' <span class="badge">'+(cur?'v'+esc(cur.versionName):'wala pa')+'</span></h2>'
-      +'<p class="small">Package: '+(a.packageName?'<span class="mono">'+esc(a.packageName)+'</span>':'<i>kusang babasahin at ila-lock sa unang upload</i>')+' · file name: <span class="mono">'+esc(a.fileName)+'</span></p>'
-      +'<p class="small cur">'+curTxt+'</p>'
-      +dlHtml(a)
-      +(a.shareUrl?('<div class="share"><div class="small">🔗 Share link (page para sa download):</div><div class="mono">'+esc(a.shareUrl)+'</div>'
-        +'<div style="margin:6px 0"><button class="copy" data-url="'+esc(a.shareUrl)+'">📋 Kopyahin ang link</button> <button class="copy" data-url="'+esc(a.directUrl)+'">⬇️ Kopyahin ang direct .apk link</button> <a href="'+esc(a.shareUrl)+'" target="_blank" rel="noopener">Buksan</a></div></div>'):'<p class="small">Magkakaroon ng share link pagkatapos mag-upload ng APK.</p>')
-      +(a.shareUrl?('<div class="small" style="margin-bottom:8px">🔄 Update check (para sa app mismo): <span class="mono">'+esc(a.shareUrl.replace('/relay/get/'+a.id,'/relay/public/app-update/latest?app='+a.id))+'</span></div>'):'')
-      +'<label class="field">APK file<input class="file" type="file" accept=".apk,application/vnd.android.package-archive"></label>'
-      +'<div style="margin-top:10px"><button class="primary up">⬆️ I-upload at ilathala</button> <button class="del"'+(cur?'':' disabled')+'>🗑 Alisin ang update</button>'+(a.custom?' <button class="delc">❌ Burahin ang container</button>':'')+'</div>'
-      +'<p class="small prog"></p></section>';
+    const cur=a.current, d=a.downloads||{total:0,share:0,app:0,current:0,lastAt:0}, f=picked.get(a.id);
+    const initials=(a.label||'?').replace(/[^A-Za-z0-9 ]/g,'').split(/\s+/).filter(Boolean).slice(0,2).map(w=>w[0]).join('').toUpperCase()||'?';
+    let h='<article class="app '+(cur?'live':'empty')+'" data-app="'+esc(a.id)+'">';
+    h+='<div class="ah"><div class="av" style="background:'+colorOf(a.id)+'">'+esc(initials)+'</div><div class="t"><strong>'+esc(a.label)+'</strong><div class="pk mono">'+(a.packageName?esc(a.packageName):'<i>package is read and locked on the first upload</i>')+' · '+esc(a.fileName)+'</div></div>'
+      +'<span class="badge '+(cur?'live':'none')+'">'+(cur?'● v'+esc(cur.versionName):'Not published')+'</span></div>';
+    if(cur){
+      h+='<div class="meta"><div class="m"><div class="k">Version</div><div class="v">'+esc(cur.versionName)+'</div></div>'
+        +'<div class="m"><div class="k">versionCode</div><div class="v">'+esc(cur.versionCode)+'</div></div>'
+        +'<div class="m"><div class="k">Size</div><div class="v">'+mb(cur.size)+'</div></div>'
+        +'<div class="m"><div class="k">Uploaded</div><div class="v">'+esc(ago(cur.uploadedAt))+'<br><small>'+esc(when(cur.uploadedAt))+'</small></div></div></div>';
+      h+='<div class="line"><span class="lb">SHA-256</span><span class="mono">'+esc(cur.sha256)+'</span><button class="btn sm copy" data-url="'+esc(cur.sha256)+'" data-l="SHA-256">Copy</button></div>';
+      if(editNotes.has(a.id)){
+        const ev=editNotes.get(a.id);
+        h+='<div class="blk"><div class="bh"><h3>Edit release notes</h3></div><label class="rnl"><textarea class="rn en" maxlength="'+NOTES_MAX+'" aria-label="Release notes for the published version" placeholder="What is new in this version…">\n'+esc(ev)+'</textarea><span class="cnt ec">'+Array.from(ev).length+' / '+NOTES_MAX+'</span></label>'
+          +'<div class="acts" style="margin-top:8px"><button class="btn primary sm ens">Save notes</button><button class="btn ghost sm enc">Cancel</button></div></div>';
+      }else{
+        h+='<div class="blk"><div class="bh"><h3>Release notes</h3><button class="btn ghost sm enb">✏️ '+(cur.notes?'Edit':'Add notes')+'</button></div>'
+          +(cur.notes?'<div class="muted" style="white-space:pre-wrap;font-size:.86rem;overflow-wrap:anywhere">'+esc(cur.notes)+'</div>':'<div class="muted" style="font-size:.86rem">No release notes for this version.</div>')+'</div>';
+      }
+    }else{
+      h+='<div class="blk"><div class="muted" style="font-size:.88rem">No APK has been uploaded for this app yet. Drop one below to publish it — a share link and update check are created automatically.</div></div>';
+    }
+    // downloads
+    if(!d.total){h+='<div class="blk"><h3>Downloads</h3><div class="muted" style="font-size:.86rem">📥 No downloads yet.</div></div>'}
+    else{
+      const sp=Math.round(d.share*100/d.total), ap=100-sp;
+      h+='<div class="blk"><h3>Downloads</h3><div class="dl"><b>'+esc(d.total.toLocaleString())+'</b><span>total'+(cur?' · <b style="font-size:.9rem;color:var(--text)">'+esc(d.current)+'</b> on v'+esc(cur.versionName):'')+'</span></div>'
+        +'<div class="bar" title="Share link vs in-app"><i style="width:'+sp+'%;background:var(--accent)"></i><i style="width:'+ap+'%;background:var(--accent2)"></i></div>'
+        +'<div class="legend"><em style="--c:var(--accent)">Share link '+esc(d.share)+'</em><em style="--c:var(--accent2)">Inside the app '+esc(d.app)+'</em><span>Last: '+esc(when(d.lastAt))+'</span></div></div>';
+    }
+    // links
+    if(a.shareUrl){
+      const upd=a.shareUrl.replace('/relay/get/'+a.id,'/relay/public/app-update/latest?app='+a.id);
+      h+='<div class="blk"><h3>Links</h3><div class="links">'
+        +'<div class="line"><span class="lb">Share page</span><span class="mono">'+esc(a.shareUrl)+'</span><button class="btn sm copy" data-url="'+esc(a.shareUrl)+'" data-l="Share link">Copy</button><a class="btn sm" href="'+esc(a.shareUrl)+'" target="_blank" rel="noopener">Open</a></div>'
+        +'<div class="line"><span class="lb">Direct .apk</span><span class="mono">'+esc(a.directUrl)+'</span><button class="btn sm copy" data-url="'+esc(a.directUrl)+'" data-l="Direct .apk link">Copy</button></div>'
+        +'<div class="line"><span class="lb">Update check</span><span class="mono">'+esc(upd)+'</span><button class="btn sm copy" data-url="'+esc(upd)+'" data-l="Update-check link">Copy</button></div>'
+        +'</div></div>';
+    }
+    // upload
+    h+='<div class="drop'+(f?' has':'')+'" tabindex="0" role="button" aria-label="Choose an APK file">'
+      +'<input class="file" type="file" accept=".apk,application/vnd.android.package-archive">'
+      +(f?'<div class="big">✅</div><div class="l1">'+esc(f.name)+'</div><div class="l2">'+mb(f.size)+' · ready to publish · click to change</div>'
+         :'<div class="big">⬆️</div><div class="l1">Drop an .apk here or click to choose</div><div class="l2">Up to '+esc(DATA.maxMb)+' MB · package and version are read from the file</div>')
+      +'</div>';
+    const un=upNotes.get(a.id)||'';
+    h+='<label class="rnl">Release notes for the new version (optional)<textarea class="rn un" maxlength="'+NOTES_MAX+'" placeholder="What is new in this version…">\n'+esc(un)+'</textarea><span class="cnt uc">'+Array.from(un).length+' / '+NOTES_MAX+'</span></label>';
+    h+='<div class="prog"><i></i></div><div class="ptxt"></div>';
+    h+='<div class="acts"><button class="btn primary up"'+(f?'':' disabled')+'>🚀 Upload &amp; publish</button>'
+      +'<button class="btn danger del"'+(cur?'':' disabled')+'>Remove update</button>'
+      +(d.total?'<button class="btn ghost rst">↺ Reset counts</button>':'')
+      +'<span class="sp"></span>'
+      +(a.custom?'<button class="btn danger delc">Delete container</button>':'')+'</div></article>';
+    return h;
   }
-  function render(j){
-    storageInfo='Storage: '+j.storage+' · hanggang '+j.maxMb+' MB bawat APK';
-    $('store').textContent=storageInfo;
-    const nat=j.apps.filter(a=>a.group==='native'), comp=j.apps.filter(a=>a.group==='companion'), other=j.apps.filter(a=>a.group!=='companion'&&a.group!=='native'&&a.group!=='custom'), custom=j.apps.filter(a=>a.group==='custom');
-    $('apps').innerHTML=(nat.length?'<h2 style="margin-top:20px">OmniPOS Native app (Launcher)</h2><p class="small">Ito ang mismong OmniPOS app. Kapag may mas mataas na versionCode dito, makikita ng mga phone ang update sa Settings → Update this app (at awtomatikong na-che-check kapag binuksan ang app).</p>'+nat.map(cardHtml).join(''):'')
-      +'<h2 style="margin-top:20px">OmniPOS companion apps</h2>'+comp.map(cardHtml).join('')
-      +(other.length?'<h2 style="margin-top:20px">Iba pang app</h2>'+other.map(cardHtml).join(''):'')
-      +'<h2 style="margin-top:20px">Mga sarili kong app (containers)</h2><p class="small">Gumawa ng container para sa kahit anong app: pangalan lang ang kailangan. Pag-upload mo ng APK, kusang nababasa ang package at version, at agad may <b>update check</b> at <b>share link</b> ito, gaya ng iba.</p>'
-      +'<section class="card"><h2>➕ Bagong container</h2><label class="field">Pangalan ng app<input id="newLabel" type="text" maxlength="60" placeholder="hal. Family Remittance Tracker"></label>'
-      +'<div style="margin-top:10px"><button class="primary" id="newBtn">Gumawa ng container</button></div></section>'
-      +custom.map(cardHtml).join('');
-    $('newBtn').onclick=async()=>{
+  function matches(a){
+    if(filter!=='all'&&a.group!==filter&&!(filter==='other'&&!GROUPS[a.group]))return false;
+    if(!query)return true;
+    const hay=[a.label,a.packageName,a.fileName,a.id,a.current&&a.current.versionName].join(' ').toLowerCase();
+    return hay.indexOf(query)!==-1;
+  }
+  function render(){
+    if(!DATA)return;
+    const j=DATA;
+    $('stats').innerHTML=statsHtml(j);
+    const counts={all:j.apps.length};
+    j.apps.forEach(a=>{const g=GROUPS[a.group]?a.group:'other';counts[g]=(counts[g]||0)+1});
+    $('chips').innerHTML=['all'].concat(ORDER).map(k=>'<button class="chip" data-f="'+k+'" aria-pressed="'+(filter===k)+'">'+LABEL[k]+'<span class="n">'+(counts[k]||0)+'</span></button>').join('');
+    $('chips').querySelectorAll('.chip').forEach(b=>b.onclick=()=>{filter=b.getAttribute('data-f');render()});
+    let out='';
+    ORDER.forEach(g=>{
+      const list=j.apps.filter(a=>(GROUPS[a.group]?a.group:'other')===g&&matches(a));
+      const showSection=list.length||(g==='custom'&&(filter==='all'||filter==='custom')&&!query);
+      if(!showSection)return;
+      out+='<section class="sec"><h2>'+GROUPS[g].ico+' '+esc(GROUPS[g].t)+'</h2>'+(GROUPS[g].d?'<p>'+esc(GROUPS[g].d)+'</p>':'');
+      if(g==='custom'){
+        out+='<div class="panel" style="margin-top:12px"><h2>➕ New container</h2><div class="newc"><label>App name<input id="newLabel" type="text" maxlength="60" placeholder="e.g. Family Remittance Tracker"></label><button class="btn primary" id="newBtn">Create container</button></div></div>';
+      }
+      out+='<div class="grid">'+list.map(cardHtml).join('')+'</div></section>';
+    });
+    if(!out)out='<div class="gate">No apps match your search.</div>';
+    $('apps').innerHTML=out;
+    bind();
+  }
+  function bind(){
+    const nb=$('newBtn');
+    if(nb)nb.onclick=async()=>{
       const label=$('newLabel').value.trim();
-      if(label.length<2){say('Maglagay ng pangalan ng app.',true);return}
-      try{await api('/relay/admin/api/app-updates/containers','POST',{label});say('Nagawa ang container. I-upload na ang APK sa ilalim.');await load()}catch(e){say(e.message,true)}
+      if(label.length<2){toast('Enter an app name (at least 2 characters).',true);return}
+      nb.disabled=true;
+      try{await api('/relay/admin/api/app-updates/containers','POST',{label});toast('Container created. Drop its APK to publish.');await load()}catch(e){toast(e.message,true);nb.disabled=false}
     };
-    document.querySelectorAll('#apps .card[data-app]').forEach(card=>{
+    const nl=$('newLabel');if(nl)nl.addEventListener('keydown',e=>{if(e.key==='Enter')nb.click()});
+    document.querySelectorAll('#apps .app[data-app]').forEach(card=>{
       const id=card.getAttribute('data-app');
+      card.querySelectorAll('.copy').forEach(b=>b.onclick=()=>copy(b.getAttribute('data-url'),b.getAttribute('data-l')));
+      const drop=card.querySelector('.drop'), inp=card.querySelector('.file');
+      const choose=f=>{
+        if(!f)return;
+        if(!/\.apk$/i.test(f.name)){toast('The file must be an .apk.',true);return}
+        picked.set(id,f);render();
+      };
+      drop.onclick=()=>inp.click();
+      drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();inp.click()}};
+      inp.onchange=()=>choose(inp.files[0]);
+      ['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));
+      ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));
+      drop.addEventListener('drop',e=>choose(e.dataTransfer&&e.dataTransfer.files[0]));
+      card.querySelector('.up').onclick=()=>upload(card,id);
+      card.querySelector('.del').onclick=()=>remove(id);
       const rs=card.querySelector('.rst');
       if(rs)rs.onclick=async()=>{
-        if(!confirm('I-reset sa 0 ang bilang ng download ng app na ito?'))return;
-        try{await api('/relay/admin/api/app-updates/downloads/reset','POST',{app:id});say('Na-reset ang bilang.');await load()}catch(e){say(e.message,true)}
+        if(!await ask('Reset download counts?','The download counter for this app will be set back to 0.','Reset',true))return;
+        try{await api('/relay/admin/api/app-updates/downloads/reset','POST',{app:id});toast('Counts reset.');await load()}catch(e){toast(e.message,true)}
+      };
+      // release notes typed next to the upload: keep the draft (cards are re-rendered when a file is picked or a filter changes)
+      const un=card.querySelector('textarea.un'), uc=card.querySelector('.uc');
+      if(un)un.addEventListener('input',()=>{upNotes.set(id,un.value);if(uc){const n=Array.from(un.value).length;uc.textContent=n+' / '+NOTES_MAX;uc.classList.toggle('near',n>=NOTES_MAX-40)}});
+      // edit the notes of the version that is already published
+      const enb=card.querySelector('.enb');
+      if(enb)enb.onclick=()=>{const a=DATA&&DATA.apps.find(x=>x.id===id);editNotes.set(id,(a&&a.current&&a.current.notes)||'');render();const t=document.querySelector('#apps .app[data-app="'+id.replace(/["\\]/g,'')+'"] textarea.en');if(t){t.focus();t.setSelectionRange(t.value.length,t.value.length)}};
+      const en=card.querySelector('textarea.en'), ec=card.querySelector('.ec');
+      if(en)en.addEventListener('input',()=>{editNotes.set(id,en.value);if(ec){const n=Array.from(en.value).length;ec.textContent=n+' / '+NOTES_MAX;ec.classList.toggle('near',n>=NOTES_MAX-40)}});
+      const enc=card.querySelector('.enc');
+      if(enc)enc.onclick=()=>{editNotes.delete(id);render()};
+      const ens=card.querySelector('.ens');
+      if(ens)ens.onclick=async()=>{
+        ens.disabled=true;
+        try{await api('/relay/admin/api/app-updates/notes','POST',{app:id,notes:en?en.value:''});editNotes.delete(id);toast('Release notes saved.');await load()}
+        catch(e){toast(e.message,true);ens.disabled=false}
       };
       const dc=card.querySelector('.delc');
       if(dc)dc.onclick=async()=>{
-        if(!confirm('Burahin ang container na ito at ang APK nito? Mawawala ang share link at update check.'))return;
-        try{await api('/relay/admin/api/app-updates/containers/delete','POST',{app:id});say('Nabura ang container.');await load()}catch(e){say(e.message,true)}
+        if(!await ask('Delete this container?','The container and its APK will be deleted. Its share link and update check will stop working.','Delete',true))return;
+        try{await api('/relay/admin/api/app-updates/containers/delete','POST',{app:id});picked.delete(id);upNotes.delete(id);editNotes.delete(id);toast('Container deleted.');await load()}catch(e){toast(e.message,true)}
       };
-      card.querySelector('.up').onclick=()=>upload(card,id);
-      card.querySelector('.del').onclick=()=>remove(id,card);
-      card.querySelectorAll('.copy').forEach(b=>{b.onclick=async()=>{
-        const u=b.getAttribute('data-url');
-        try{await navigator.clipboard.writeText(u);say('Nakopya ang link.')}
-        catch(_){window.prompt('Kopyahin ang link:',u)}
-      }});
     });
   }
-  async function load(){render(await api('/relay/admin/api/app-updates','GET'))}
-  function upload(card,id){
-    const f=card.querySelector('.file').files[0];
-    const upBtn=card.querySelector('.up'), prog=card.querySelector('.prog');
-    if(!f){say('Pumili muna ng .apk file.',true);return}
-    if(!/\.apk$/i.test(f.name)){say('Dapat .apk ang file.',true);return}
-    if(!confirm('I-upload ang '+f.name+'? Babasahin ng RELAY ang package at version mula sa APK, at makikita ito ng lahat ng user na magche-check ng update.'))return;
+
+  /* ---------- actions ---------- */
+  async function load(){
+    DATA=await api('/relay/admin/api/app-updates','GET');
+    picked.forEach((f,id)=>{const a=DATA.apps.find(x=>x.id===id);if(!a)picked.delete(id)});
+    [upNotes,editNotes].forEach(m=>m.forEach((v,id)=>{if(!DATA.apps.some(x=>x.id===id))m.delete(id)}));
+    editNotes.forEach((v,id)=>{const a=DATA.apps.find(x=>x.id===id);if(!a||!a.current)editNotes.delete(id)});
+    render();
+  }
+  async function upload(card,id){
+    const f=picked.get(id);
+    if(!f){toast('Choose an .apk file first.',true);return}
+    if(!await ask('Publish '+f.name+'?','RELAY will read the package and version from the APK, and every user who checks for updates will see it.'+(((upNotes.get(id)||'').trim())?' Your release notes will be published with it.':''),'Upload & publish'))return;
+    const up=card.querySelector('.up'), bar=card.querySelector('.prog'), fill=bar.querySelector('i'), txt=card.querySelector('.ptxt');
     const x=new XMLHttpRequest();
     x.open('POST','/relay/admin/api/app-updates/upload?app='+encodeURIComponent(id));
     x.setRequestHeader('x-relay-admin-key',$('adminKey').value);
     x.setRequestHeader('Content-Type','application/octet-stream');
-    upBtn.disabled=true;
-    x.upload.onprogress=e=>{if(e.lengthComputable)prog.textContent='Ina-upload… '+Math.round(e.loaded*100/e.total)+'%'};
+    // The body is the raw APK, so the notes travel in a percent-encoded header (the server decodes and caps them at 500 characters).
+    const notesTxt=Array.from((card.querySelector('textarea.un')||{value:upNotes.get(id)||''}).value).slice(0,NOTES_MAX).join('').trim();
+    if(notesTxt)x.setRequestHeader('x-notes',encodeURIComponent(notesTxt));
+    up.disabled=true;bar.classList.add('on');fill.style.width='0';txt.textContent='Uploading…';
+    x.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded*100/e.total);fill.style.width=p+'%';txt.textContent='Uploading… '+p+'%'+(p===100?' — processing on the server':'')}};
     x.onload=async()=>{
       let j={};try{j=JSON.parse(x.responseText)}catch(_){}
-      prog.textContent='';
-      if(x.status>=200&&x.status<300&&j.success){say('Nailathala na. Makikita ito ng mga user sa app (Get latest online / Check for app update).');await load()}
-      else{say(j.message||('HTTP '+x.status),true);upBtn.disabled=false}
+      bar.classList.remove('on');txt.textContent='';
+      if(x.status>=200&&x.status<300&&j.success){picked.delete(id);upNotes.delete(id);editNotes.delete(id);toast('Published. Users will see it in the app (Get latest online / Check for app update).');await load()}
+      else{toast(j.message||('HTTP '+x.status),true);up.disabled=false}
     };
-    x.onerror=()=>{prog.textContent='';say('Hindi naabot ang RELAY.',true);upBtn.disabled=false};
+    x.onerror=()=>{bar.classList.remove('on');txt.textContent='';toast('Could not reach RELAY.',true);up.disabled=false};
     x.send(f);
   }
-  async function remove(id,card){
-    if(!confirm('Alisin ang APK sa RELAY? Wala nang makikitang update ang mga user para sa app na ito.'))return;
-    try{await api('/relay/admin/api/app-updates/delete','POST',{app:id});say('Naalis.');await load()}catch(e){say(e.message,true)}
+  async function remove(id){
+    if(!await ask('Remove this update?','The APK will be removed from RELAY. Users will no longer see an update for this app.','Remove',true))return;
+    try{await api('/relay/admin/api/app-updates/delete','POST',{app:id});toast('Update removed.');await load()}catch(e){toast(e.message,true)}
   }
   async function connect(){
-    try{await load();try{sessionStorage.setItem('relayAdminKey',$('adminKey').value)}catch(_){}say('Connected.')}
-    catch(e){if(e.status===401||e.status===403){try{sessionStorage.removeItem('relayAdminKey')}catch(_){}}say(e.message,true)}
+    const btn=$('connectBtn');btn.disabled=true;setConn('','Connecting…');
+    try{
+      $('content').style.display='';$('apps').innerHTML='<div class="grid"><div class="skel"></div><div class="skel"></div></div>';
+      await load();
+      try{sessionStorage.setItem('relayAdminKey',$('adminKey').value)}catch(_){}
+      $('authCard').style.display='none';setConn('on','Connected');
+    }catch(e){
+      $('content').style.display='none';$('authCard').style.display='';
+      if(e.status===401||e.status===403){try{sessionStorage.removeItem('relayAdminKey')}catch(_){}}
+      setConn('err','Not connected');toast(e.message,true);
+    }finally{btn.disabled=false}
   }
   $('connectBtn').onclick=connect;
   $('adminKey').addEventListener('keydown',e=>{if(e.key==='Enter')connect()});
+  $('refreshBtn').onclick=async()=>{try{await load();toast('Refreshed.')}catch(e){toast(e.message,true)}};
+  $('lockBtn').onclick=()=>{try{sessionStorage.removeItem('relayAdminKey')}catch(_){}$('adminKey').value='';DATA=null;$('content').style.display='none';$('authCard').style.display='';setConn('','Not connected')};
+  let tq=null;$('q').addEventListener('input',e=>{clearTimeout(tq);tq=setTimeout(()=>{query=e.target.value.trim().toLowerCase();render()},120)});
   let saved='';try{saved=sessionStorage.getItem('relayAdminKey')||''}catch(_){}
   if(saved){$('adminKey').value=saved;connect()}
 })();

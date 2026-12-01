@@ -10437,6 +10437,22 @@ function summarizeAppDownloads(d, id, versionCode) {
 function publicAppUpdateInfo(id, m) {
     return { app: id, versionCode: m.versionCode, versionName: m.versionName, notes: m.notes || '', size: m.size, sha256: m.sha256, uploadedAt: m.uploadedAt };
 }
+// ===== RELEASE NOTES =====
+// Notes are plain text (max 500 chars). They are shown on the share page (HTML-escaped there) and returned by the update check.
+// The upload sends them in the percent-encoded `x-notes` header (the body is the raw APK); the "Edit notes" action sends them as JSON.
+const APP_NOTES_MAX = 500;
+// A malformed percent sequence must never fail the whole upload: fall back to the raw header text instead of throwing.
+function decodeAppNotesHeader(raw) {
+    const s = String(raw == null ? '' : raw);
+    try { return decodeURIComponent(s); } catch (e) { return s; }
+}
+// Normalizes line endings, drops control characters (except newline/tab), trims, and caps the length by characters.
+function cleanAppNotes(raw) {
+    const s = String(raw == null ? '' : raw)
+        .replace(/\r\n?/g, '\n')
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+    return Array.from(s.trim()).slice(0, APP_NOTES_MAX).join('').trim();
+}
 app.get('/relay/admin/api/app-updates', requireAdminKey, async (req, res) => {
     try {
         const meta = await loadAppUpdateMeta();
@@ -10444,7 +10460,7 @@ app.get('/relay/admin/api/app-updates', requireAdminKey, async (req, res) => {
         let dls = {};
         try { dls = await loadAppDownloads(); } catch (e) { /* hindi dapat mabigo ang listahan dahil sa bilang */ }
         res.set('Cache-Control', 'no-store');
-        res.json({ success: true, maxMb: APP_UPDATE_MAX_BYTES / 1048576, storage: appUpdatePool() ? 'postgres' : 'disk (mawawala sa redeploy!)',
+        res.json({ success: true, maxMb: APP_UPDATE_MAX_BYTES / 1048576, storage: appUpdatePool() ? 'postgres' : 'disk (wiped on redeploy!)',
             apps: Object.keys(defs).map((id) => ({ id, label: defs[id].label, group: defs[id].custom ? 'custom' : (defs[id].group || 'other'), custom: !!defs[id].custom,
                 fileName: defs[id].fileName, packageName: defs[id].packageName || '', current: meta[id] ? publicAppUpdateInfo(id, meta[id]) : null,
                 downloads: summarizeAppDownloads(dls, id, meta[id] ? meta[id].versionCode : null),
@@ -10457,25 +10473,25 @@ app.post('/relay/admin/api/app-updates/upload', requireAdminKey, rateLimit('app-
     try {
         const id = String(req.query.app || '');
         const defs = await loadAppDefs();
-        if (!appDefHas(defs, id)) return res.status(400).json({ success: false, message: 'Hindi kilalang app.' });
+        if (!appDefHas(defs, id)) return res.status(400).json({ success: false, message: 'Unknown app.' });
         const def = defs[id];
         const buf = req.body;
-        if (!Buffer.isBuffer(buf) || buf.length < 2048) return res.status(400).json({ success: false, message: 'Walang laman o masyadong maliit ang file.' });
+        if (!Buffer.isBuffer(buf) || buf.length < 2048) return res.status(400).json({ success: false, message: 'The file is empty or too small.' });
         let info;
-        try { info = apkInfo.readApkInfo(buf); } catch (e) { return res.status(400).json({ success: false, message: 'Hindi mabasa ang APK: ' + e.message + ' (dapat mismong .apk file, hindi zip ng source).' }); }
+        try { info = apkInfo.readApkInfo(buf); } catch (e) { return res.status(400).json({ success: false, message: 'Could not read the APK: ' + e.message + ' (it must be an actual .apk file, not a zip of the source).' }); }
         if (def.custom && !def.packageName) {
             // unang upload ng container: i-lock ang package, pero hindi puwedeng kapareho ng ibang app
             for (const oid of Object.keys(defs)) {
-                if (oid !== id && defs[oid].packageName === info.packageName) return res.status(400).json({ success: false, message: `Ang package "${info.packageName}" ay nasa app na "${defs[oid].label}" na. Doon i-upload, o gumawa ng bagong container para sa ibang app.` });
+                if (oid !== id && defs[oid].packageName === info.packageName) return res.status(400).json({ success: false, message: `The package "${info.packageName}" already belongs to the app "${defs[oid].label}". Upload it there, or create a new container for a different app.` });
             }
-        } else if (info.packageName !== def.packageName) return res.status(400).json({ success: false, message: `Maling app: ang APK ay "${info.packageName}" pero ang inaasahan ay "${def.packageName}".` });
+        } else if (info.packageName !== def.packageName) return res.status(400).json({ success: false, message: `Wrong app: this APK is "${info.packageName}" but "${def.packageName}" was expected.` });
         const versionCode = info.versionCode;
         const versionName = info.versionName;
-        const notes = decodeURIComponent(String(req.headers['x-notes'] || '')).trim().slice(0, 500);
+        const notes = cleanAppNotes(decodeAppNotesHeader(req.headers['x-notes']));
         const meta = await loadAppUpdateMeta();
         const prev = meta[id];
         if (prev && versionCode <= prev.versionCode) {
-            return res.status(409).json({ success: false, message: `Ang APK na ito ay versionCode ${versionCode} (${versionName}) pero nasa RELAY na ang ${prev.versionCode} (${prev.versionName}). Itaas ang versionCode sa app/build.gradle at i-build ulit.` });
+            return res.status(409).json({ success: false, message: `This APK has versionCode ${versionCode} (${versionName}), but RELAY already has ${prev.versionCode} (${prev.versionName}). Raise the versionCode in app/build.gradle and build again.` });
         }
         const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
         if (appUpdatePool()) {
@@ -10498,25 +10514,43 @@ app.post('/relay/admin/api/app-updates/upload', requireAdminKey, rateLimit('app-
         console.log(`📲 App update uploaded: ${id} v${versionName} (${versionCode}), ${buf.length} bytes`);
         res.set('Cache-Control', 'no-store');
         res.json({ success: true, current: publicAppUpdateInfo(id, meta[id]) });
-    } catch (err) { res.status(500).json({ success: false, message: 'Hindi na-save ang APK: ' + err.message }); }
+    } catch (err) { res.status(500).json({ success: false, message: 'The APK could not be saved: ' + err.message }); }
 });
 app.post('/relay/admin/api/app-updates/delete', requireAdminKey, rateLimit('app-update-delete', 30, 60 * 60 * 1000), async (req, res) => {
     try {
         const id = String((req.body && req.body.app) || '');
-        if (!appDefHas(await loadAppDefs(), id)) return res.status(400).json({ success: false, message: 'Hindi kilalang app.' });
+        if (!appDefHas(await loadAppDefs(), id)) return res.status(400).json({ success: false, message: 'Unknown app.' });
         await updateAppMeta((m) => { delete m[id]; });
         if (appUpdatePool()) { await ensureAppUpdateSchema(); await queryWithRetry(appUpdatePool(), 'DELETE FROM relay_app_files WHERE app_id = $1', [id]); }
         else { try { fs.unlinkSync(path.join(APP_UPDATE_DIR, id + '.apk')); } catch (e) { /* wala */ } }
         res.json({ success: true });
     } catch (err) { res.status(500).json({ success: false, message: err.message }); }
 });
+// Edit the release notes of the version that is already published (no new upload, same versionCode/APK/SHA-256).
+app.post('/relay/admin/api/app-updates/notes', requireAdminKey, rateLimit('app-update-notes', 60, 60 * 60 * 1000), async (req, res) => {
+    try {
+        const id = String((req.body && req.body.app) || '');
+        if (!appDefHas(await loadAppDefs(), id)) return res.status(400).json({ success: false, message: 'Unknown app.' });
+        const rawNotes = req.body && req.body.notes;
+        if (rawNotes != null && typeof rawNotes !== 'string') return res.status(400).json({ success: false, message: 'The notes must be text.' });
+        const notes = cleanAppNotes(rawNotes);
+        const updated = await updateAppMeta((m) => {
+            if (!Object.prototype.hasOwnProperty.call(m, id) || !m[id]) return null;
+            m[id].notes = notes;
+            return publicAppUpdateInfo(id, m[id]);
+        });
+        if (!updated) return res.status(404).json({ success: false, message: 'No APK is published for this app yet, so there is nothing to attach notes to.' });
+        res.set('Cache-Control', 'no-store');
+        res.json({ success: true, current: updated });
+    } catch (err) { res.status(500).json({ success: false, message: 'The notes could not be saved: ' + err.message }); }
+});
 app.post('/relay/admin/api/app-updates/containers', requireAdminKey, rateLimit('app-container-create', 60, 60 * 60 * 1000), async (req, res) => {
     try {
         const label = String((req.body && req.body.label) || '').replace(/\s+/g, ' ').trim().slice(0, 60);
-        if (label.length < 2) return res.status(400).json({ success: false, message: 'Maglagay ng pangalan ng app (kahit 2 letra).' });
+        if (label.length < 2) return res.status(400).json({ success: false, message: 'Enter an app name (at least 2 characters).' });
         const out = await withAppContainerLock(async () => {
             const custom = await loadCustomApps();
-            if (Object.keys(custom).length >= APP_CONTAINER_MAX) return { code: 400, message: `Hanggang ${APP_CONTAINER_MAX} container lang.` };
+            if (Object.keys(custom).length >= APP_CONTAINER_MAX) return { code: 400, message: `Up to ${APP_CONTAINER_MAX} containers are allowed.` };
             const id = appContainerSlug(label, custom);
             custom[id] = { label, fileName: appContainerFileName(label, id), packageName: '', group: 'custom', createdAt: Date.now() };
             await saveCustomApps(custom);
@@ -10542,14 +10576,14 @@ app.post('/relay/admin/api/app-updates/containers/delete', requireAdminKey, rate
             try { const d = await loadAppDownloads(); if (Object.prototype.hasOwnProperty.call(d, id)) { delete d[id]; saveAppDownloads(d); } } catch (e) { /* bilang lang */ }
             return true;
         });
-        if (!ok) return res.status(400).json({ success: false, message: 'Container lang na ginawa mo ang puwedeng burahin.' });
+        if (!ok) return res.status(400).json({ success: false, message: 'Only containers you created can be deleted.' });
         res.json({ success: true });
     } catch (err) { res.status(500).json({ success: false, message: err.message }); }
 });
 app.post('/relay/admin/api/app-updates/downloads/reset', requireAdminKey, rateLimit('app-download-reset', 30, 60 * 60 * 1000), async (req, res) => {
     try {
         const id = String((req.body && req.body.app) || '');
-        if (!appDefHas(await loadAppDefs(), id)) return res.status(400).json({ success: false, message: 'Hindi kilalang app.' });
+        if (!appDefHas(await loadAppDefs(), id)) return res.status(400).json({ success: false, message: 'Unknown app.' });
         const d = await loadAppDownloads();
         delete d[id];
         saveAppDownloads(d);
@@ -10565,11 +10599,11 @@ app.get('/relay/public/app-update/latest', rateLimit('public-app-update-latest',
         const defs = await loadAppDefs();
         const pkg = String(req.query.package || '');
         if (!id && pkg) id = Object.keys(defs).find((k) => defs[k].packageName && defs[k].packageName === pkg) || '';
-        if (!appDefHas(defs, id)) return res.status(404).json({ success: false, message: 'Hindi kilalang app.' });
+        if (!appDefHas(defs, id)) return res.status(404).json({ success: false, message: 'Unknown app.' });
         const meta = await loadAppUpdateMeta();
         if (!meta[id]) return res.json({ success: true, available: false });
         res.json({ success: true, available: true, ...publicAppUpdateInfo(id, meta[id]) });
-    } catch (err) { res.status(500).json({ success: false, message: 'Hindi mabasa ang update info ngayon.' }); }
+    } catch (err) { res.status(500).json({ success: false, message: 'Could not read the update info right now.' }); }
 });
 // PUBLIC: lahat ng companion app sa ISANG tawag (para sa OmniPOS Native > Install other apps > Get latest online). Maliit na JSON lang,
 // walang APK at walang client data. Ang APK mismo ay kinukuha sa /relay/public/app-update/download?app=<id>. Ang allow/deny (lock) ay
@@ -10588,7 +10622,7 @@ app.get('/relay/public/companion-apps/latest', rateLimit('public-companion-apps-
                 : { available: false, app: id, fileName: def.fileName, packageName: def.packageName };
         }
         res.json({ success: true, apps });
-    } catch (err) { res.status(500).json({ success: false, message: 'Hindi mabasa ang companion apps info ngayon.' }); }
+    } catch (err) { res.status(500).json({ success: false, message: 'Could not read the companion apps info right now.' }); }
 });
 // Ipinapadala ang mismong APK (ginagamit ng /relay/public/app-update/download at ng share link na /relay/get/<app>/download).
 async function sendAppApk(id, req, res, source) {
@@ -10612,11 +10646,11 @@ async function sendAppApk(id, req, res, source) {
             res.once('finish', () => { noteAppDownload(id, vc, source); });
         }
         return res.end(buf);
-    } catch (err) { return res.status(500).json({ success: false, message: 'Hindi ma-download ngayon.' }); }
+    } catch (err) { return res.status(500).json({ success: false, message: 'Could not download right now.' }); }
 }
 app.get('/relay/public/app-update/download', rateLimit('public-app-update-download', 60, 60 * 60 * 1000), async (req, res) => {
     const id = String(req.query.app || '');
-    if (!appDefHas(await loadAppDefs(), id)) return res.status(404).json({ success: false, message: 'Hindi kilalang app.' });
+    if (!appDefHas(await loadAppDefs(), id)) return res.status(404).json({ success: false, message: 'Unknown app.' });
     return sendAppApk(id, req, res, 'app');
 });
 
@@ -10639,13 +10673,13 @@ function appShareEsc(t) {
 function appShareSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
 function appSharePage(def, id, m, links) {
     const body = m
-        ? `<div class="ver">Bersyon <b>${appShareEsc(m.versionName)}</b> · ${appShareSize(m.size)} · ${appShareEsc(new Date(m.uploadedAt).toISOString().slice(0, 10))}</div>
-<a class="btn" href="${appShareEsc(links.directUrl)}" download="${appShareEsc(def.fileName)}">⬇️ I-download ang APK</a>
+        ? `<div class="ver">Version <b>${appShareEsc(m.versionName)}</b> · ${appShareSize(m.size)} · ${appShareEsc(new Date(m.uploadedAt).toISOString().slice(0, 10))}</div>
+<a class="btn" href="${appShareEsc(links.directUrl)}" download="${appShareEsc(def.fileName)}">⬇️ Download the APK</a>
 ${m.notes ? `<p class="notes">${appShareEsc(m.notes)}</p>` : ''}
-<ol class="steps"><li>I-tap ang <b>I-download ang APK</b>.</li><li>Kapag tinanong ng Android, payagan ang browser na mag-install ng apps (<i>Allow from this source</i>).</li><li>Buksan ang na-download na file at i-tap ang <b>Install</b>.</li></ol>
-<details><summary>SHA-256 (para i-verify ang file)</summary><p class="mono">${appShareEsc(m.sha256)}</p></details>`
-        : `<p class="none">Wala pang available na APK para sa app na ito. Subukan ulit mamaya.</p>`;
-    return `<!doctype html><html lang="fil"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#05070d">
+<ol class="steps"><li>Tap <b>Download the APK</b>.</li><li>If Android asks, allow your browser to install apps (<i>Allow from this source</i>).</li><li>Open the downloaded file and tap <b>Install</b>.</li></ol>
+<details><summary>SHA-256 (to verify the file)</summary><p class="mono">${appShareEsc(m.sha256)}</p></details>`
+        : `<p class="none">No APK is available for this app yet. Please try again later.</p>`;
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#05070d">
 <title>${appShareEsc(def.label)} — Download</title>
 <style>:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#05070d;color:#eafcff;font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:18px}
 .card{width:100%;max-width:440px;background:#101625;border:1px solid #26334f;border-radius:16px;padding:24px;text-align:center}
@@ -10659,15 +10693,15 @@ app.get('/relay/get/:app', rateLimit('public-app-update-download', 60, 60 * 60 *
     try {
         const id = String(req.params.app || '').toLowerCase();
         const defs = await loadAppDefs();
-        if (!appDefHas(defs, id)) return res.status(404).type('text/plain').send('Hindi kilalang app.');
+        if (!appDefHas(defs, id)) return res.status(404).type('text/plain').send('Unknown app.');
         const meta = await loadAppUpdateMeta();
         res.set('Cache-Control', 'no-store');
         res.type('html').send(appSharePage(defs[id], id, meta[id] || null, appShareLinks(req, id)));
-    } catch (err) { res.status(500).type('text/plain').send('Hindi mabuksan ang page ngayon.'); }
+    } catch (err) { res.status(500).type('text/plain').send('Could not open the page right now.'); }
 });
 app.get('/relay/get/:app/download', rateLimit('public-app-update-download', 60, 60 * 60 * 1000), async (req, res) => {
     const id = String(req.params.app || '').toLowerCase();
-    if (!appDefHas(await loadAppDefs(), id)) return res.status(404).type('text/plain').send('Hindi kilalang app.');
+    if (!appDefHas(await loadAppDefs(), id)) return res.status(404).type('text/plain').send('Unknown app.');
     return sendAppApk(id, req, res, 'share');
 });
 
