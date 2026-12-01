@@ -7,11 +7,8 @@
 // mapanganib mag-serve ng lumang OTP code o lumang device list mula sa
 // cache, kaya hindi natin ito ginagalaw dito.
 
-// BUMPED: v12 -> v13 (matrix rain resize handler ay hinahon/debounced na
-// at hindi na basta nagre-reset kapag address bar lang ng mobile browser
-// ang lumitaw/nawala habang nag-sscroll — parte pa rin ng "biglang
-// nag-a-auto-scroll/parang nag-reload" na series of fixes).
-const CACHE_VERSION = 'relay-admin-shell-v27-receipt-branding';
+// BUMPED: v27 -> v28 (public pricing JSON must bypass the service-worker cache).
+const CACHE_VERSION = 'relay-admin-shell-v28-live-public-pricing';
 
 // Mga static shell file lang — walang laman na dynamic/sensitive data.
 const SHELL_FILES = [
@@ -57,6 +54,12 @@ self.addEventListener('fetch', (event) => {
   // dapat laging dumaan ito nang direkta sa network (kasama ang admin
   // key sa header, OTPs, device allow/revoke, atbp.).
   if (url.pathname.startsWith('/relay/admin/api/')) {
+    return;
+  }
+
+  // Public pricing is live business data. Let the browser honor the endpoint's
+  // Cache-Control header instead of keeping an unbounded Cache API copy.
+  if (url.pathname === '/relay/public/pricing') {
     return;
   }
 

@@ -126,29 +126,70 @@ const PAGES = {
     refund: { title: 'Refund and Cancellation Policy', body: refundBody }
 };
 
-const CSS = ':root{--bg:#f5f7fb;--card:#fff;--text:#0f1b2d;--muted:#5b6b82;--line:#e1e7f0;--brand:#1f6feb}' +
-    '@media (prefers-color-scheme:dark){:root{--bg:#0a1424;--card:#111f36;--text:#e8eefb;--muted:#9fb0cc;--line:#223253;--brand:#5da0ff}}' +
-    '*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;-webkit-text-size-adjust:100%}' +
-    'header{background:linear-gradient(135deg,#0b1b34,#12407f);color:#fff;padding:26px 0 20px}.wrap{max-width:820px;margin:0 auto;padding:0 16px}' +
-    'header h1{margin:0 0 4px;font-size:clamp(24px,5vw,34px);line-height:1.15}header p{margin:0;color:#cfe0ff;font-size:14px}' +
-    'nav{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:12px;font-size:14px}nav a{color:#fff;opacity:.85;text-decoration:none}nav a.on{opacity:1;text-decoration:underline}' +
-    'main{padding:8px 0 40px}.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:6px 20px 18px;margin-top:20px}' +
-    'h2{font-size:18px;margin:22px 0 6px}p,li{color:var(--text)}li{margin:4px 0}a{color:var(--brand)}footer{color:var(--muted);font-size:13px;padding:0 0 40px}';
+const CSS = `
+:root{color-scheme:light;--bg:#f4f7fb;--card:#fff;--text:#102039;--muted:#60718a;--line:#dfe7f1;--brand:#2869d8;--ok:#11754a;--okbg:#e6f6ed;--chip:#edf3fb;--shadow:0 10px 30px rgba(16,32,57,.07)}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#091424;--card:#101f34;--text:#e8effb;--muted:#a3b3cb;--line:#243650;--brand:#76aaff;--ok:#63d49b;--okbg:#123829;--chip:#182a43;--shadow:0 10px 30px rgba(0,0,0,.18)}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:78px}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;-webkit-text-size-adjust:100%;transition:background-color .25s ease,color .25s ease}
+.wrap{max-width:1160px;margin:0 auto;padding:0 22px}
+.skip-link{position:absolute;left:12px;top:-60px;z-index:100;padding:9px 13px;border-radius:10px;background:var(--card);color:var(--brand);font-weight:800}
+.skip-link:focus{top:12px}
+.hero{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(118deg,#09182d 0%,#10396d 58%,#1654a1 100%);color:#fff;padding:clamp(38px,6vw,66px) 0 34px}
+.hero:before,.hero:after{content:"";position:absolute;z-index:-1;pointer-events:none;border-radius:50%}
+.hero:before{width:430px;height:430px;right:-90px;top:-240px;background:radial-gradient(circle,rgba(118,170,255,.28),transparent 68%)}
+.hero:after{width:290px;height:290px;right:15%;bottom:-260px;border:1px solid rgba(206,226,255,.13);box-shadow:0 0 0 36px rgba(206,226,255,.035),0 0 0 72px rgba(206,226,255,.025)}
+.hero .wrap{position:relative}
+.eyebrow{margin:0 0 10px;color:#9fc5ff;font-size:11px;font-weight:850;letter-spacing:.15em;text-transform:uppercase}
+.hero h1{margin:0 0 12px;font-size:clamp(30px,5vw,48px);letter-spacing:-.04em;line-height:1.06}
+.hero-meta{margin:0;color:#d1e1f7;font-size:14px}
+nav.tabs{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--card) 94%,transparent);border-bottom:1px solid var(--line);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+nav.tabs .wrap{display:flex;gap:5px;align-items:center;overflow-x:auto;padding-top:9px;padding-bottom:9px;scrollbar-width:none}
+nav.tabs .wrap::-webkit-scrollbar{display:none}
+nav.tabs a{flex:0 0 auto;white-space:nowrap;text-decoration:none;color:var(--muted);padding:8px 12px;border-radius:999px;font-weight:750;font-size:13px;transition:background .18s ease,color .18s ease}
+nav.tabs a.on,nav.tabs a:hover{background:var(--chip);color:var(--brand)}
+nav.tabs a.on{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--brand) 22%,transparent)}
+main.wrap{max-width:940px;padding-top:34px;padding-bottom:62px;scroll-margin-top:80px}
+.legal-card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:clamp(23px,5vw,54px);box-shadow:var(--shadow);line-height:1.75}
+.legal-intro{margin:0 0 26px;color:var(--muted);font-size:15px}
+.legal-card h2{margin:30px 0 8px;padding-top:22px;border-top:1px solid var(--line);font-size:19px;letter-spacing:-.02em;line-height:1.3}
+.legal-card h2:first-of-type{margin-top:26px}
+.legal-card p,.legal-card li{color:var(--text)}
+.legal-card p{margin:8px 0 14px}
+.legal-card ul{margin:10px 0 20px;padding-left:22px}
+.legal-card li{margin:8px 0;padding-left:4px}
+.legal-card li::marker{color:var(--brand)}
+.legal-card a{color:var(--brand);font-weight:700;text-decoration-thickness:1px;text-underline-offset:3px;transition:color .18s ease}
+.legal-card a:hover{color:var(--brand)}
+a:focus-visible{outline:3px solid color-mix(in srgb,var(--brand) 70%,transparent);outline-offset:3px;border-radius:5px}
+footer.wrap{max-width:940px;padding-bottom:34px;color:var(--muted);font-size:12px}
+.footer-inner{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:20px}
+.footer-links{display:flex;flex-wrap:wrap;gap:8px 16px}
+.footer-links a{color:var(--brand);font-weight:750;text-decoration:none}
+.footer-links a:hover{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:600px){.wrap{padding-left:17px;padding-right:17px}.hero{padding:34px 0 28px}nav.tabs .wrap{gap:2px}nav.tabs a{padding:8px 10px;font-size:12px}main.wrap{padding-top:22px;padding-bottom:42px}.legal-card{border-radius:17px;padding:22px 19px}.legal-card h2{font-size:18px;margin-top:25px;padding-top:18px}.legal-intro{font-size:14px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
+@media print{body{background:#fff;color:#000}.hero{padding:20px 0;background:#fff;color:#000}.hero-meta{color:#444}nav.tabs,.skip-link{display:none!important}main.wrap{max-width:none;padding:0}.legal-card{border:0;box-shadow:none;padding:0}footer.wrap{max-width:none}}
+`;
 
 function renderPage(key, info) {
     const p = PAGES[key];
     const name = (info && info.name) || 'OmniPOS';
     const nav = [['/pricing', 'Pricing', ''], ['/terms', 'Terms', 'terms'], ['/privacy', 'Privacy', 'privacy'], ['/refund', 'Refunds', 'refund']]
-        .map(([href, label, k]) => `<a href="${href}"${k === key ? ' class="on"' : ''}>${label}</a>`).join('');
+        .map(([href, label, k]) => `<a href="${href}"${k === key ? ' class="on" aria-current="page"' : ''}>${label}</a>`).join('');
+    const footerLinks = [['/terms', 'Terms of Service'], ['/privacy', 'Privacy Policy'], ['/refund', 'Refund Policy']]
+        .map(([href, label]) => `<a href="${href}">${label}</a>`).join('');
     return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(p.title)} — ${esc(name)}</title>
 <meta name="description" content="${esc(p.title)} for ${esc(name)}.">
 <meta name="color-scheme" content="light dark"><meta name="theme-color" content="#0b1b34">
 <style>${CSS}</style></head>
-<body><header><div class="wrap"><h1>${esc(p.title)}</h1><p>${esc(name)} · Last updated ${LAST_UPDATED}</p><nav>${nav}</nav></div></header>
-<main class="wrap"><div class="card">${p.body(info || {})}</div></main>
-<footer class="wrap">&copy; ${esc(name)}. Prices are in Philippine pesos (PHP).</footer></body></html>`;
+<body><a class="skip-link" href="#content">Skip to legal information</a>
+<header class="hero"><div class="wrap"><p class="eyebrow">OmniPOS · Legal information</p><h1>${esc(p.title)}</h1><p class="hero-meta">${esc(name)} · Last updated ${LAST_UPDATED}</p></div></header>
+<nav class="tabs" aria-label="Main navigation"><div class="wrap">${nav}</div></nav>
+<main class="wrap" id="content"><article class="legal-card" aria-label="${esc(p.title)}"><p class="legal-intro">${esc(name)} · Public policy</p>${p.body(info || {})}</article></main>
+<footer class="wrap"><div class="footer-inner"><span>&copy; ${esc(name)}. Prices are in Philippine pesos (PHP).</span><nav class="footer-links" aria-label="Legal policies">${footerLinks}</nav></div></footer></body></html>`;
 }
 
 function register(app, opts = {}) {

@@ -9,99 +9,161 @@
 <!--__CANONICAL__-->
 <!--__JSONLD__-->
 <style>
-:root{--bg:#f5f7fb;--card:#fff;--text:#0f1b2d;--muted:#5b6b82;--line:#e1e7f0;--brand:#1f6feb;--brand2:#0b4fc2;--ok:#127a46;--okbg:#e4f6ec;--warn:#9a5b00;--warnbg:#fff2d9;--chip:#eef3fb;--shadow:0 6px 24px rgba(15,27,45,.08)}
-:root[data-theme=dark]{--bg:#0a1424;--card:#111f36;--text:#e8eefb;--muted:#9fb0cc;--line:#223253;--brand:#5da0ff;--brand2:#8dbcff;--ok:#5fd59a;--okbg:#10372a;--warn:#ffc25c;--warnbg:#3a2c0e;--chip:#162845;--shadow:none}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0a1424;--card:#111f36;--text:#e8eefb;--muted:#9fb0cc;--line:#223253;--brand:#5da0ff;--brand2:#8dbcff;--ok:#5fd59a;--okbg:#10372a;--warn:#ffc25c;--warnbg:#3a2c0e;--chip:#162845;--shadow:none}}
-*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:64px}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;-webkit-text-size-adjust:100%}
-.wrap{max-width:1100px;margin:0 auto;padding:0 16px}
-header.hero{background:linear-gradient(135deg,#0b1b34,#12407f);color:#fff;padding:28px 0 22px}
-.hero h1{margin:0 0 6px;font-size:clamp(24px,5vw,38px);line-height:1.15}
-.hero p{margin:0;max-width:720px;color:#cfe0ff}
-.hero .meta{margin-top:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:#cfe0ff}
-.pill{display:inline-block;padding:3px 10px;border-radius:999px;background:var(--chip);color:var(--text);font-size:12px;font-weight:600}
-.hero .pill{background:rgba(255,255,255,.14);color:#fff}
-nav.tabs{position:sticky;top:0;z-index:20;background:var(--card);border-bottom:1px solid var(--line)}
-nav.tabs .wrap{display:flex;gap:4px;overflow-x:auto;padding:8px 16px;scrollbar-width:none}
-nav.tabs a{white-space:nowrap;text-decoration:none;color:var(--muted);padding:7px 12px;border-radius:999px;font-weight:600;font-size:14px}
+:root{color-scheme:light;--bg:#f4f7fb;--card:#fff;--text:#102039;--muted:#60718a;--line:#dfe7f1;--brand:#2869d8;--brand2:#174da9;--ok:#11754a;--okbg:#e6f6ed;--warn:#925600;--warnbg:#fff2d8;--chip:#edf3fb;--shadow:0 10px 30px rgba(16,32,57,.07);--shadow-hover:0 20px 42px rgba(16,32,57,.14)}
+:root[data-theme=dark]{color-scheme:dark;--bg:#091424;--card:#101f34;--text:#e8effb;--muted:#a3b3cb;--line:#243650;--brand:#76aaff;--brand2:#a3c5ff;--ok:#63d49b;--okbg:#123829;--warn:#ffd078;--warnbg:#392b0f;--chip:#182a43;--shadow:0 10px 30px rgba(0,0,0,.18);--shadow-hover:0 20px 42px rgba(0,0,0,.34)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#091424;--card:#101f34;--text:#e8effb;--muted:#a3b3cb;--line:#243650;--brand:#76aaff;--brand2:#a3c5ff;--ok:#63d49b;--okbg:#123829;--warn:#ffd078;--warnbg:#392b0f;--chip:#182a43;--shadow:0 10px 30px rgba(0,0,0,.18);--shadow-hover:0 20px 42px rgba(0,0,0,.34)}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:78px}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;-webkit-text-size-adjust:100%;transition:background-color .25s ease,color .25s ease}
+button,input{font:inherit}
+button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid color-mix(in srgb,var(--brand) 70%,transparent);outline-offset:3px}
+.wrap{max-width:1160px;margin:0 auto;padding:0 22px}
+header.hero{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(118deg,#09182d 0%,#10396d 58%,#1654a1 100%);color:#fff;padding:clamp(38px,6vw,72px) 0 38px}
+.hero:before,.hero:after{content:"";position:absolute;z-index:-1;pointer-events:none;border-radius:50%}
+.hero:before{width:430px;height:430px;right:-90px;top:-240px;background:radial-gradient(circle,rgba(118,170,255,.28),transparent 68%)}
+.hero:after{width:290px;height:290px;right:15%;bottom:-260px;border:1px solid rgba(206,226,255,.13);box-shadow:0 0 0 36px rgba(206,226,255,.035),0 0 0 72px rgba(206,226,255,.025)}
+.hero .wrap{position:relative}
+.eyebrow{margin:0 0 10px;color:var(--brand);font-size:11px;font-weight:800;letter-spacing:.15em;text-transform:uppercase}
+.hero .eyebrow{color:#9fc5ff}
+.hero h1{margin:0 0 12px;font-size:clamp(32px,5vw,52px);letter-spacing:-.045em;line-height:1.04}
+.hero p{margin:0;max-width:760px;color:#d1e1f7;font-size:clamp(15px,2vw,18px)}
+.hero .meta{margin-top:22px;display:flex;flex-wrap:wrap;gap:9px;align-items:center;font-size:12px;color:#cfe0ff}
+.pill{display:inline-flex;align-items:center;min-height:26px;padding:3px 10px;border-radius:999px;background:var(--chip);color:var(--text);font-size:12px;font-weight:700}
+.hero .pill{border:1px solid rgba(255,255,255,.13);background:rgba(255,255,255,.1);color:#fff}
+#upd{color:#c4d6ee}
+nav.tabs{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--card) 94%,transparent);border-bottom:1px solid var(--line);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+nav.tabs .wrap{display:flex;gap:5px;align-items:center;overflow-x:auto;padding-top:9px;padding-bottom:9px;scrollbar-width:none}
+nav.tabs .wrap::-webkit-scrollbar{display:none}
+nav.tabs a{white-space:nowrap;text-decoration:none;color:var(--muted);padding:8px 11px;border-radius:999px;font-weight:700;font-size:13px;transition:background .18s ease,color .18s ease}
 nav.tabs a.on,nav.tabs a:hover{background:var(--chip);color:var(--brand)}
-#themeBtn{margin-left:auto;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:999px;padding:6px 12px;cursor:pointer;font-size:13px}
-section{padding:26px 0 6px}
-section h2{margin:0 0 4px;font-size:24px}
-section .sub{margin:0 0 16px;color:var(--muted)}
-.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 14px}
-.seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;background:var(--card);padding:3px}
-.seg button{border:0;background:transparent;color:var(--muted);padding:7px 16px;border-radius:999px;font-weight:700;cursor:pointer;font-size:14px}
-.seg button.on{background:var(--brand);color:#fff}
-input[type=search]{flex:1;min-width:180px;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:12px;padding:10px 14px;font-size:15px}
-.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px}
-.card.best{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand) inset}
-.card h3{margin:0;font-size:17px;line-height:1.25}
+#themeBtn{flex:0 0 auto;margin-left:auto;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:999px;padding:7px 12px;cursor:pointer;font-size:12px;font-weight:700;transition:transform .18s ease,border-color .18s ease}
+#themeBtn:hover{transform:translateY(-1px);border-color:var(--brand)}
+main.wrap{padding-top:4px}
+section{padding:38px 0 4px;scroll-margin-top:82px}
+section h2{margin:0 0 5px;font-size:clamp(22px,3vw,28px);letter-spacing:-.025em;line-height:1.2}
+section .sub{margin:0 0 18px;color:var(--muted);max-width:760px}
+.section-head{display:flex;justify-content:space-between;align-items:end;gap:18px;margin-bottom:18px}
+.section-head .eyebrow{margin-bottom:6px}
+.section-head h2{margin-bottom:5px}
+.section-head .sub{margin:0}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:22px 0 5px}
+.seg{display:inline-flex;flex:0 0 auto;border:1px solid var(--line);border-radius:999px;background:var(--card);padding:4px;box-shadow:var(--shadow)}
+.seg button{border:0;background:transparent;color:var(--muted);padding:8px 16px;border-radius:999px;font-weight:750;cursor:pointer;font-size:13px;transition:background .18s ease,color .18s ease,transform .18s ease}
+.seg button:hover{transform:translateY(-1px)}
+.seg button.on{background:var(--brand);color:#fff;box-shadow:0 4px 12px rgba(40,105,216,.24)}
+input[type=search]{flex:1;min-width:190px;max-width:480px;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:13px;padding:11px 15px;font-size:14px;box-shadow:var(--shadow);transition:border-color .18s ease,box-shadow .18s ease}
+input[type=search]:focus{border-color:var(--brand);box-shadow:0 0 0 4px color-mix(in srgb,var(--brand) 14%,transparent)}
+.result-count{margin-left:auto;color:var(--muted);font-size:12px;font-weight:700}
+.status-line{min-height:22px;margin:6px 0 0;color:var(--muted);font-size:13px}
+.status-line.error{color:var(--warn)}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,258px),1fr));align-items:stretch}
+.grid.solo{grid-template-columns:minmax(0,min(100%,760px));justify-content:center}
+.grid.solo .offer-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(180px,.7fr);align-items:center;gap:9px 18px}
+.grid.solo .offer-card h3{grid-column:1}
+.grid.solo .offer-card>.price{grid-column:2;grid-row:1}
+.grid.solo .offer-card>.card-action{grid-column:2}
+.card{position:relative;overflow:hidden;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:19px;box-shadow:var(--shadow);display:flex;flex-direction:column;align-items:flex-start;gap:10px;transition:transform .22s ease,border-color .22s ease,box-shadow .22s ease,background-color .22s ease}
+.card h3{margin:0;font-size:17px;line-height:1.3;letter-spacing:-.01em}
 .card p{margin:0;color:var(--muted);font-size:14px}
-.price{font-size:28px;font-weight:800;letter-spacing:-.5px}.price small{font-size:13px;font-weight:600;color:var(--muted);letter-spacing:0}
-.strike{color:var(--muted);text-decoration:line-through;font-size:14px}
-.save{display:inline-block;background:var(--okbg);color:var(--ok);font-weight:700;font-size:12px;padding:3px 9px;border-radius:999px}
-.soon{display:inline-block;background:var(--warnbg);color:var(--warn);font-weight:700;font-size:12px;padding:3px 9px;border-radius:999px}
-ul.ticks{list-style:none;margin:0;padding:0;display:grid;gap:5px;font-size:14px}
-ul.ticks li:before{content:"✓";color:var(--ok);font-weight:800;margin-right:8px}
-.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:16px;background:var(--card)}
-table{border-collapse:collapse;width:100%;min-width:560px;font-size:14px}
-th,td{padding:10px 12px;border-bottom:1px solid var(--line);text-align:center}
+.card.best{border-color:var(--brand);box-shadow:0 0 0 1px color-mix(in srgb,var(--brand) 48%,transparent),var(--shadow)}
+.card.best:before{content:"BEST VALUE";position:absolute;top:0;right:0;padding:5px 10px;border-radius:0 0 0 12px;background:var(--brand);color:#fff;font-size:9px;font-weight:900;letter-spacing:.1em}
+.price{font-size:30px;font-weight:850;letter-spacing:-.045em;line-height:1.1}
+.price small{font-size:12px;font-weight:650;color:var(--muted);letter-spacing:0}
+.strike{color:var(--muted);text-decoration:line-through;font-size:13px}
+.save{display:inline-flex;align-items:center;width:max-content;max-width:100%;background:var(--okbg);color:var(--ok);font-weight:750;font-size:11px;padding:4px 9px;border-radius:999px}
+.soon{display:inline-flex;width:max-content;background:var(--warnbg);color:var(--warn);font-weight:750;font-size:11px;padding:4px 9px;border-radius:999px}
+ul.ticks{list-style:none;margin:2px 0;padding:0;display:grid;gap:7px;font-size:13px}
+ul.ticks li:before{content:"✓";color:var(--ok);font-weight:900;margin-right:8px}
+.card-action{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:auto;padding:10px 13px;border:1px solid var(--line);border-radius:11px;background:var(--chip);color:var(--brand);font-size:13px;font-weight:800;cursor:pointer;transition:transform .18s ease,background .18s ease,border-color .18s ease,box-shadow .18s ease}
+.card-action{border-color:color-mix(in srgb,var(--brand) 38%,var(--line));background:color-mix(in srgb,var(--brand) 7%,var(--card))}
+.card-action:hover{transform:translateY(-2px);border-color:var(--brand);background:color-mix(in srgb,var(--brand) 13%,var(--card));box-shadow:0 6px 18px color-mix(in srgb,var(--brand) 16%,transparent)}
+.card-action.selected{background:var(--brand);border-color:var(--brand);color:#fff}
+.card-action:disabled{cursor:not-allowed;opacity:.55;transform:none;box-shadow:none}
+.action-icon{display:inline-grid;place-items:center;width:18px;height:18px;border:1px solid currentColor;border-radius:50%;font-size:12px;line-height:1}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:16px;background:var(--card);box-shadow:var(--shadow)}
+table{border-collapse:collapse;width:100%;min-width:560px;font-size:13px}
+th,td{padding:12px 14px;border-bottom:1px solid var(--line);text-align:center}
+th{color:var(--muted);font-size:11px;letter-spacing:.04em;text-transform:uppercase}
 th:first-child,td:first-child{text-align:left;position:sticky;left:0;background:var(--card);min-width:190px}
-tr:last-child td{border-bottom:0}.yes{color:var(--ok);font-weight:800}.no{color:var(--line)}
-.calc{display:grid;gap:16px;grid-template-columns:1fr}
-@media(min-width:860px){.calc{grid-template-columns:1.3fr 1fr}}
-.pick{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card);cursor:pointer}
-.pick input{margin-top:4px;width:18px;height:18px}.pick .t{flex:1}.pick .t b{display:block;font-size:15px}.pick .t span{color:var(--muted);font-size:13px}
-.pick.off{opacity:.55;cursor:not-allowed}
-.sum{position:sticky;top:70px;align-self:start}
-.sum .row{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:15px}
-.sum .row.total{font-weight:800;font-size:18px;border-bottom:0}
-.hint{background:var(--okbg);color:var(--ok);border-radius:12px;padding:10px 12px;font-size:14px;font-weight:600}
-.note{background:var(--chip);border-radius:12px;padding:10px 12px;font-size:13px;color:var(--muted)}
-details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px}
-summary{cursor:pointer;font-weight:700}details p{margin:8px 0 0;color:var(--muted)}
-footer{margin:34px 0 0;padding:22px 0 40px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
-.empty{color:var(--muted);padding:14px 0}
-@media print{nav.tabs,#themeBtn,.bar,.sum{display:none}body{background:#fff;color:#000}.card{box-shadow:none;break-inside:avoid}}
+tr:last-child td{border-bottom:0}.yes{color:var(--ok);font-weight:850}.no{color:var(--line)}
+.calc{display:grid;gap:18px;grid-template-columns:1fr}
+@media(min-width:860px){.calc{grid-template-columns:1.35fr .85fr}}
+.pick{display:flex;gap:11px;align-items:flex-start;padding:11px 13px;border:1px solid var(--line);border-radius:12px;background:var(--card);cursor:pointer;transition:border-color .18s ease,transform .18s ease}
+.pick:hover{border-color:color-mix(in srgb,var(--brand) 50%,var(--line));transform:translateX(2px)}
+.pick input{margin-top:4px;width:18px;height:18px;accent-color:var(--brand)}.pick .t{flex:1}.pick .t b{display:block;font-size:14px}.pick .t span{color:var(--muted);font-size:12px}
+.pick.off{opacity:.55;cursor:not-allowed}.pick.off:hover{transform:none}
+.sum{position:sticky;top:78px;align-self:start;gap:12px}
+.sum h3{font-size:19px}
+.sum .row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:13px}
+.sum .row.total{font-weight:850;font-size:16px;border-bottom:0}
+.hint{width:100%;background:var(--okbg);color:var(--ok);border-radius:12px;padding:11px 13px;font-size:13px;font-weight:700}
+.note{background:var(--chip);border-radius:12px;padding:11px 13px;font-size:12px;color:var(--muted)}
+details{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:14px 16px;margin-bottom:10px;transition:border-color .18s ease,box-shadow .18s ease}
+details[open]{border-color:color-mix(in srgb,var(--brand) 42%,var(--line));box-shadow:var(--shadow)}
+summary{cursor:pointer;font-weight:750;font-size:14px}details p{margin:9px 0 0;color:var(--muted);font-size:14px}
+.policy-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.policy-card{display:flex;align-items:center;gap:13px;min-width:0;padding:17px;border:1px solid var(--line);border-radius:16px;background:var(--card);color:var(--text);text-decoration:none;box-shadow:var(--shadow);transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
+.policy-card:hover{transform:translateY(-4px);border-color:var(--brand);box-shadow:var(--shadow-hover)}
+.policy-icon{display:grid;place-items:center;flex:0 0 38px;width:38px;height:38px;border-radius:12px;background:var(--chip);color:var(--brand);font-size:11px;font-weight:900}
+.policy-copy{display:grid;gap:3px;min-width:0}
+.policy-copy strong{font-size:13px;line-height:1.3}
+.policy-copy small{color:var(--muted);font-size:11px;line-height:1.35}
+.policy-arrow{margin-left:auto;color:var(--brand);font-size:17px;transition:transform .18s ease}
+.policy-card:hover .policy-arrow{transform:translate(2px,-2px)}
+.contact-details{margin-top:14px;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px}
+.contact-details h3{font-size:14px}
+.contact-details p{font-size:12px;overflow-wrap:anywhere}
+.contact-details a,.footer-links a{color:var(--brand);text-decoration:none;font-weight:700}
+.contact-details a:hover,.footer-links a:hover{text-decoration:underline}
+.empty{grid-column:1/-1;color:var(--muted);padding:18px;border:1px dashed var(--line);border-radius:14px;background:color-mix(in srgb,var(--card) 75%,transparent);font-size:13px}
+footer{margin:42px 0 0;padding:22px 0 34px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
+.footer-inner{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.footer-links{display:flex;flex-wrap:wrap;gap:8px 16px}
+@media(hover:hover){.card:hover{transform:translateY(-4px);border-color:color-mix(in srgb,var(--brand) 32%,var(--line));box-shadow:var(--shadow-hover)}.card.best:hover{border-color:var(--brand)}}
+@media(max-width:760px){.wrap{padding-left:17px;padding-right:17px}.policy-grid{grid-template-columns:1fr}.section-head{align-items:flex-start;flex-direction:column}.sum{position:static}.grid.solo{grid-template-columns:minmax(0,1fr)}.grid.solo .offer-card{display:flex;align-items:flex-start}}
+@media(max-width:520px){header.hero{padding:34px 0 30px}.hero .meta{margin-top:17px}nav.tabs .wrap{gap:2px}nav.tabs a{padding:8px 9px;font-size:12px}#themeBtn{padding:7px 10px}.bar{gap:9px}.seg{width:100%}.seg button{flex:1}input[type=search]{max-width:none;width:100%;min-width:0}.result-count{margin-left:0}.grid{gap:12px}.card{padding:16px}.price{font-size:28px}section{padding-top:31px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
+@media print{nav.tabs,#themeBtn,.bar,.sum,.card-action{display:none!important}body{background:#fff;color:#000}.card,.policy-card{box-shadow:none;break-inside:avoid}section{padding-top:18px}}
 </style>
 </head>
 <body>
 <header class="hero"><div class="wrap">
+  <p class="eyebrow">Clear pricing · built for your business</p>
   <h1>OmniPOS pricing</h1>
   <p>Point-of-sale and business management software for retail and food businesses in the Philippines. Pay once for modules, or subscribe only to what you use. All prices are in Philippine pesos (PHP).</p>
   <div class="meta"><span class="pill">No login needed</span><span class="pill" id="pm"></span><span id="upd"></span></div>
 </div></header>
 
 <nav class="tabs"><div class="wrap" id="tabs">
-  <a href="#bundles">Bundles</a><a href="#modules">Modules</a><a href="#subscriptions">Subscriptions</a><a href="#cloud">Cloud Backup</a><a href="#ai">AI</a><a href="#calculator">Calculator</a><a href="#faq">FAQ</a>
+  <a href="#bundles">Bundles</a><a href="#modules">Modules</a><a href="#subscriptions">Subscriptions</a><a href="#cloud">Cloud Backup</a><a href="#ai">AI</a><a href="#calculator">Plan builder</a><a href="#faq">FAQ</a><a href="#policies">Policies</a>
   <button id="themeBtn" type="button" aria-label="Toggle dark mode">Theme</button>
 </div></nav>
 
 <main class="wrap">
   <noscript style="display:none"></noscript><!--__NOSCRIPT__-->
-  <div class="bar" style="margin-top:18px">
+  <div class="bar">
     <div class="seg" role="group" aria-label="Billing period"><button type="button" id="bm" class="on">Monthly</button><button type="button" id="by">Yearly</button></div>
     <input type="search" id="q" placeholder="Search modules and plans…" aria-label="Search">
+    <span class="result-count" id="resultCount" aria-live="polite">Loading live prices…</span>
   </div>
+  <p class="status-line" id="loadStatus" role="status" aria-live="polite">Loading current pricing…</p>
 
-  <section id="bundles"><h2>Upgrade bundles</h2><p class="sub">One-time payment. Bundles include several modules for less than buying them one by one.</p><div class="grid" id="bundleGrid"></div>
+  <section id="bundles"><div class="section-head"><div><p class="eyebrow">One-time · best value</p><h2>Upgrade bundles</h2><p class="sub">One-time payment. Bundles include several modules for less than buying them one by one.</p></div></div><div class="grid" id="bundleGrid"></div>
     <h3 style="margin:22px 0 10px">What is in each bundle</h3><div class="tablewrap"><table id="matrix"></table></div></section>
 
-  <section id="modules"><h2>One-time modules and themes</h2><p class="sub">Pay once, keep it. Also available inside the bundles above.</p><div class="grid" id="moduleGrid"></div></section>
+  <section id="modules"><div class="section-head"><div><p class="eyebrow">Own it · pay once</p><h2>One-time modules and themes</h2><p class="sub">Pay once, keep it. Also available inside the bundles above.</p></div></div><div class="grid" id="moduleGrid"></div></section>
 
-  <section id="subscriptions"><h2>Subscriptions</h2><p class="sub">Monthly or yearly. Yearly billing saves money compared with twelve monthly payments.</p><div class="grid" id="subGrid"></div></section>
+  <section id="subscriptions"><div class="section-head"><div><p class="eyebrow">Flexible billing</p><h2>Subscriptions</h2><p class="sub">Monthly or yearly. Yearly billing saves money compared with twelve monthly payments.</p></div></div><div class="grid" id="subGrid"></div></section>
 
-  <section id="cloud"><h2>Cloud Backup</h2><p class="sub">Automatic backup of your store data to the cloud, with manual backup and restore when you need it.</p><div class="grid" id="cloudGrid"></div>
+  <section id="cloud"><div class="section-head"><div><p class="eyebrow">Keep your store data protected</p><h2>Cloud Backup</h2><p class="sub">Automatic backup of your store data to the cloud, with manual backup and restore when you need it.</p></div></div><div class="grid" id="cloudGrid"></div>
     <p class="note" style="margin-top:12px">Cloud Backup runs on tokens (1 token = ₱1). The plan price is the monthly maintenance fee; every sync also uses tokens. At normal frequency this is roughly equal to the plan price per month, so the “Starter Bundle” (2× the plan price) covers the fee plus about a month of auto-sync.</p></section>
 
-  <section id="ai"><h2>OmniPOS AI</h2><p class="sub">The AI Assistant subscription includes base monthly credits. Plans and packs add more credits.</p><div class="grid" id="aiGrid"></div></section>
+  <section id="ai"><div class="section-head"><div><p class="eyebrow">On-demand assistance</p><h2>OmniPOS AI</h2><p class="sub">The AI Assistant subscription includes base monthly credits. Plans and packs add more credits.</p></div></div><div class="grid" id="aiGrid"></div></section>
 
-  <section id="calculator"><h2>Build your own plan</h2><p class="sub">Tick what you need. The calculator compares buying separately with each bundle and shows the cheapest option.</p>
+  <section id="calculator"><div class="section-head"><div><p class="eyebrow">Interactive estimate</p><h2>Build your own plan</h2><p class="sub">Add a module, theme, or subscription from its pricing card, or choose below. The estimate compares one-time items bought separately with available bundles.</p></div></div>
     <div class="calc"><div id="picks" style="display:grid;gap:8px"></div><aside class="card sum" id="sum" aria-live="polite"></aside></div></section>
 
-  <section id="faq"><h2>Frequently asked questions</h2>
+  <section id="faq"><div class="section-head"><div><p class="eyebrow">Helpful details</p><h2>Frequently asked questions</h2></div></div>
     <details><summary>How do I pay?</summary><p>Payments are made inside OmniPOS and are processed through PayMongo using GCash, Maya, online banking or QR Ph. Your payment details are handled by PayMongo.</p></details>
     <details><summary>Is a module a one-time payment?</summary><p>Modules and themes listed as one-time are paid once. Items listed under Subscriptions renew every 30 days (monthly) or every 365 days (yearly).</p></details>
     <details><summary>What happens if a subscription expires?</summary><p>The subscribed feature pauses after a short grace period. Renew in OmniPOS to restore it.</p></details>
@@ -109,9 +171,16 @@ footer{margin:34px 0 0;padding:22px 0 40px;border-top:1px solid var(--line);colo
     <details><summary>Are modules marked “Coming soon” available?</summary><p>No. They are shown so you can see what is planned and cannot be purchased until released.</p></details>
     <details><summary>Where do I get help?</summary><p>Open Help in OmniPOS and send a Support Ticket.</p></details>
   </section>
-  <section id="contact" style="display:none"><h2>Contact and policies</h2><div class="card" id="contactCard"></div></section>
+  <section id="policies"><div class="section-head"><div><p class="eyebrow">Important information</p><h2>Policies &amp; contact</h2><p class="sub">Review how the service works, how your information is handled, and what applies to cancellations or refunds.</p></div></div>
+    <div class="policy-grid">
+      <a class="policy-card" id="termsLink" href="/terms"><span class="policy-icon" aria-hidden="true">01</span><span class="policy-copy"><strong>Terms of Service</strong><small>How OmniPOS services and subscriptions work.</small></span><span class="policy-arrow" aria-hidden="true">↗</span></a>
+      <a class="policy-card" id="privacyLink" href="/privacy"><span class="policy-icon" aria-hidden="true">02</span><span class="policy-copy"><strong>Privacy Policy</strong><small>What information is collected and how it is used.</small></span><span class="policy-arrow" aria-hidden="true">↗</span></a>
+      <a class="policy-card" id="refundLink" href="/refund"><span class="policy-icon" aria-hidden="true">03</span><span class="policy-copy"><strong>Refund &amp; Cancellation</strong><small>Refund eligibility and how to request help.</small></span><span class="policy-arrow" aria-hidden="true">↗</span></a>
+    </div>
+    <div class="card contact-details" id="contactCard" aria-live="polite"></div>
+  </section>
 </main>
-<footer><div class="wrap">Prices are in PHP and may change. The amount shown at checkout inside OmniPOS is the amount charged. Bundles and subscription prices shown here are the current live prices.</div></footer>
+<footer><div class="wrap footer-inner"><span>Prices are in PHP and may change. The amount shown at checkout inside OmniPOS is the amount charged. Bundles and subscription prices shown here are the current live prices.</span><nav class="footer-links" aria-label="Legal policies"><a href="/terms">Terms of Service</a><a href="/privacy">Privacy Policy</a><a href="/refund">Refund Policy</a></nav></div></footer>
 
 <script>
 window.__PRICING__ = /*__DATA__*/null;
@@ -125,6 +194,44 @@ function h(tag,attrs,kids){var e=document.createElement(tag);attrs=attrs||{};for
 function match(name,desc){return !query||(name+' '+(desc||'')).toLowerCase().indexOf(query)>-1}
 function yearlySave(m,y){if(!m||!y)return 0;return Math.max(0,m*12-y)}
 function clear(e){while(e.firstChild)e.removeChild(e.firstChild)}
+function addEstimateButton(card,selected,available,onClick){
+  var btn=h('button',{class:'card-action'+(selected?' selected':''),type:'button','aria-pressed':String(!!selected)});
+  btn.disabled=!available;
+  btn.appendChild(h('span',{class:'action-icon',text:selected?'✓':'+'}));
+  btn.appendChild(h('span',{text:available?(selected?'Added to estimate':'Add to estimate'):'Coming soon'}));
+  btn.addEventListener('click',onClick);card.appendChild(btn);return btn;
+}
+function syncEstimateButton(btn,selected){
+  btn.classList.toggle('selected',!!selected);btn.setAttribute('aria-pressed',String(!!selected));
+  clear(btn);btn.appendChild(h('span',{class:'action-icon',text:selected?'✓':'+'}));
+  btn.appendChild(h('span',{text:selected?'Added to estimate':'Add to estimate'}));
+}
+function bundleIsSelected(b){
+  var available=b.features.filter(function(f){return f.available});
+  return available.length>0&&available.every(function(f){return !!selOne[f.id]});
+}
+function updateEstimateButtons(){
+  var buttons=document.querySelectorAll('[data-estimate-kind]');
+  Array.prototype.forEach.call(buttons,function(btn){
+    var kind=btn.getAttribute('data-estimate-kind'),id=btn.getAttribute('data-estimate-id'),selected=false;
+    if(kind==='one-time')selected=!!selOne[id];
+    else if(kind==='subscription')selected=!!selSub[id];
+    else if(kind==='bundle'){
+      var bundle=null;
+      for(var i=0;i<D.bundles.length;i++){if(String(D.bundles[i].id)===id){bundle=D.bundles[i];break}}
+      selected=!!bundle&&bundleIsSelected(bundle);
+    }
+    syncEstimateButton(btn,selected);
+  });
+}
+function updateResultCount(){
+  ['bundleGrid','moduleGrid','subGrid','cloudGrid','aiGrid'].forEach(function(id){
+    var grid=$(id),cards=grid.querySelectorAll('.offer-card').length;
+    grid.classList.toggle('solo',cards===1);
+  });
+  var count=document.querySelectorAll('.offer-card').length;
+  $('resultCount').textContent=query?count+' matching '+(count===1?'offer':'offers'):count+' '+(count===1?'offer':'offers')+' to explore';
+}
 function priceBlock(m,y){
   var yr=cycle==='yearly'&&y;
   var wrap=h('div',{},[h('div',{class:'price'},[yr?peso(y):peso(m),h('small',{text:yr?' / year':' / month'})])]);
@@ -140,15 +247,22 @@ function renderBundles(){
   var best=null;D.bundles.forEach(function(b){if(b.savingsPercent>0&&(!best||b.savingsPercent>best.savingsPercent))best=b});
   D.bundles.forEach(function(b){
     if(!match(b.name,b.features.map(function(f){return f.name}).join(' ')))return;
-    var c=h('div',{class:'card'+(best&&best.id===b.id?' best':'')});
+    var c=h('div',{class:'card offer-card'+(best&&best.id===b.id?' best':'')});
     c.appendChild(h('h3',{text:b.name}));
     c.appendChild(h('div',{class:'price'},[peso(b.price),h('small',{text:' one-time'})]));
     if(b.savings>0){c.appendChild(h('div',{},[h('span',{class:'strike',text:peso(b.alaCarteTotal)}),' ',h('span',{class:'save',text:'Save '+peso(b.savings)+' ('+b.savingsPercent+'%)'})]))}
     var ul=h('ul',{class:'ticks'});b.features.forEach(function(f){ul.appendChild(h('li',{text:f.name+(f.available?'':' (coming soon)')}))});
-    c.appendChild(ul);g.appendChild(c);
+    c.appendChild(ul);
+    var btn=addEstimateButton(c,bundleIsSelected(b),b.features.some(function(f){return f.available}),function(){
+      selOne={};b.features.forEach(function(f){if(f.available)selOne[f.id]=true});
+      renderAll();$('calculator').scrollIntoView({behavior:'smooth',block:'start'});
+    });
+    btn.setAttribute('data-estimate-kind','bundle');btn.setAttribute('data-estimate-id',b.id);
+    g.appendChild(c);
   });
   if(!g.firstChild)g.appendChild(h('div',{class:'empty',text:'No bundles match your search.'}));
   var t=$('matrix');clear(t);
+  if(!D.bundles.length){t.appendChild(h('tbody',{},[h('tr',{},[h('td',{text:'Bundle comparison is not available right now.'})])]));return}
   var all={},order=[];D.bundles.forEach(function(b){b.features.forEach(function(f){if(!all[f.id]){all[f.id]=f.name;order.push(f.id)}})});
   var hr=h('tr',{},[h('th',{text:'Module'})]);D.bundles.forEach(function(b){hr.appendChild(h('th',{text:b.name}))});t.appendChild(h('thead',{},[hr]));
   var tb=h('tbody');order.forEach(function(id){var r=h('tr',{},[h('td',{text:all[id]})]);
@@ -159,9 +273,14 @@ function renderModules(){
   var g=$('moduleGrid');clear(g);
   D.oneTime.forEach(function(f){
     if(!match(f.name,f.description))return;
-    g.appendChild(h('div',{class:'card'},[h('h3',{text:f.name}),f.description?h('p',{text:f.description}):null,
+    var c=h('div',{class:'card offer-card'},[h('h3',{text:f.name}),f.description?h('p',{text:f.description}):null,
       h('div',{class:'price'},[peso(f.price),h('small',{text:' one-time'})]),
-      h('div',{},[h('span',{class:'pill',text:f.category==='theme'?'Theme':'Module'})]),badge(f.available)]));
+      h('div',{},[h('span',{class:'pill',text:f.category==='theme'?'Theme':'Module'})]),badge(f.available)]);
+    var btn=addEstimateButton(c,!!selOne[f.id],f.available,function(){
+      selOne[f.id]=!selOne[f.id];if(!selOne[f.id])delete selOne[f.id];updateEstimateButtons();renderCalc();
+    });
+    btn.setAttribute('data-estimate-kind','one-time');btn.setAttribute('data-estimate-id',f.id);
+    g.appendChild(c);
   });
   if(!g.firstChild)g.appendChild(h('div',{class:'empty',text:'No modules match your search.'}));
 }
@@ -169,7 +288,12 @@ function renderSubs(){
   var g=$('subGrid');clear(g);
   D.subscriptions.forEach(function(s){
     if(!match(s.name,s.description))return;
-    g.appendChild(h('div',{class:'card'},[h('h3',{text:s.name}),s.description?h('p',{text:s.description}):null,priceBlock(s.monthly,s.yearly),badge(s.available)]));
+    var c=h('div',{class:'card offer-card'},[h('h3',{text:s.name}),s.description?h('p',{text:s.description}):null,priceBlock(s.monthly,s.yearly),badge(s.available)]);
+    var btn=addEstimateButton(c,!!selSub[s.id],s.available,function(){
+      selSub[s.id]=!selSub[s.id];if(!selSub[s.id])delete selSub[s.id];updateEstimateButtons();renderCalc();
+    });
+    btn.setAttribute('data-estimate-kind','subscription');btn.setAttribute('data-estimate-id',s.id);
+    g.appendChild(c);
   });
   if(!g.firstChild)g.appendChild(h('div',{class:'empty',text:'No subscriptions match your search.'}));
 }
@@ -184,34 +308,34 @@ function renderCloud(){
     ul.appendChild(h('li',{text:'Manual backup and restore'}));
     var kids=[h('h3',{text:'Cloud Backup — '+c.name}),priceBlock(c.monthly,c.yearly),ul];
     if(c.starterBundle)kids.push(h('p',{text:'Starter Bundle: '+peso(c.starterBundle)+' (fee + about a month of auto-sync)'}));
-    g.appendChild(h('div',{class:'card'},kids));
+    g.appendChild(h('div',{class:'card offer-card'},kids));
   });
   if(!g.firstChild)g.appendChild(h('div',{class:'empty',text:'No cloud plans match your search.'}));
 }
 function renderAI(){
   var g=$('aiGrid');clear(g);
   var base=D.subscriptions.filter(function(s){return s.id==='ai_assistant'})[0];
-  if(base&&match(base.name,'ai credits'))g.appendChild(h('div',{class:'card'},[h('h3',{text:base.name}),h('p',{text:'Subscription with base monthly AI credits.'}),priceBlock(base.monthly,base.yearly),badge(base.available)]));
+  if(base&&match(base.name,'ai credits'))g.appendChild(h('div',{class:'card offer-card'},[h('h3',{text:base.name}),h('p',{text:'Subscription with base monthly AI credits.'}),priceBlock(base.monthly,base.yearly),badge(base.available)]));
   D.ai.tiers.forEach(function(t){if(!match('AI '+t.name,'credits'))return;
-    g.appendChild(h('div',{class:'card'},[h('h3',{text:'AI credits plan — '+t.name}),h('div',{class:'price'},[peso(t.price),h('small',{text:' / month'})]),
+    g.appendChild(h('div',{class:'card offer-card'},[h('h3',{text:'AI credits plan — '+t.name}),h('div',{class:'price'},[peso(t.price),h('small',{text:' / month'})]),
       h('p',{text:t.monthlyCredits+' credits per month'}),h('p',{text:'≈ '+peso(Math.round(t.price/t.monthlyCredits*1000)/1000)+' per credit'})]))});
   D.ai.extraPacks.forEach(function(p){if(!match(p.name,'credits'))return;
-    g.appendChild(h('div',{class:'card'},[h('h3',{text:'Extra credits — '+p.name}),h('div',{class:'price'},[peso(p.price),h('small',{text:' one-time'})]),
+    g.appendChild(h('div',{class:'card offer-card'},[h('h3',{text:'Extra credits — '+p.name}),h('div',{class:'price'},[peso(p.price),h('small',{text:' one-time'})]),
       h('p',{text:p.credits+' credits'}),h('p',{text:'≈ '+peso(Math.round(p.price/p.credits*1000)/1000)+' per credit'})]))});
   if(!g.firstChild)g.appendChild(h('div',{class:'empty',text:'No AI plans match your search.'}));
 }
 function renderCalc(){
   var p=$('picks');clear(p);
-  p.appendChild(h('b',{text:'One-time modules'}));
-  D.oneTime.filter(function(f){return f.category==='module'}).forEach(function(f){
+  p.appendChild(h('b',{text:'One-time modules and themes'}));
+  D.oneTime.forEach(function(f){
     var cb=h('input',{type:'checkbox'});cb.checked=!!selOne[f.id];if(!f.available)cb.disabled=true;
-    cb.addEventListener('change',function(){selOne[f.id]=cb.checked;sum()});
+    cb.addEventListener('change',function(){selOne[f.id]=cb.checked;if(!cb.checked)delete selOne[f.id];updateEstimateButtons();sum()});
     p.appendChild(h('label',{class:'pick'+(f.available?'':' off')},[cb,h('div',{class:'t'},[h('b',{text:f.name}),h('span',{text:peso(f.price)+(f.available?'':' · coming soon')})])]));
   });
   p.appendChild(h('b',{text:'Subscriptions (billed '+cycle+')',style:'margin-top:8px'}));
   D.subscriptions.forEach(function(s){
     var cb=h('input',{type:'checkbox'});cb.checked=!!selSub[s.id];if(!s.available)cb.disabled=true;
-    cb.addEventListener('change',function(){selSub[s.id]=cb.checked;sum()});
+    cb.addEventListener('change',function(){selSub[s.id]=cb.checked;if(!cb.checked)delete selSub[s.id];updateEstimateButtons();sum()});
     var pr=(cycle==='yearly'&&s.yearly)?peso(s.yearly)+'/yr':peso(s.monthly)+'/mo';
     p.appendChild(h('label',{class:'pick'+(s.available?'':' off')},[cb,h('div',{class:'t'},[h('b',{text:s.name}),h('span',{text:pr+(s.available?'':' · coming soon')})])]));
   });
@@ -230,7 +354,7 @@ function sum(){
     var extra=ids.filter(function(k){return !inB[k]}).reduce(function(a,k){return a+(price[k]||0)},0);
     var cost=b.price+extra;if(ids.length&&cost<bestCost){bestCost=cost;bestName=b.name;bestExtra=extra>0}
   });
-  s.appendChild(h('div',{class:'row'},[h('span',{text:'Modules, bought separately'}),h('b',{text:peso(alacarte)})]));
+  s.appendChild(h('div',{class:'row'},[h('span',{text:'One-time items, bought separately'}),h('b',{text:peso(alacarte)})]));
   if(bestName){s.appendChild(h('div',{class:'row'},[h('span',{text:'Best: '+bestName+(bestExtra?' + remaining modules':'')}),h('b',{text:peso(bestCost)})]));
     s.appendChild(h('div',{class:'hint',text:'You save '+peso(alacarte-bestCost)+' with '+bestName+'.'}))}
   else if(ids.length){s.appendChild(h('div',{class:'note',text:'Buying separately is the cheapest option for this selection.'}))}
@@ -239,28 +363,49 @@ function sum(){
   s.appendChild(h('p',{class:'note',text:'Estimate only. Cloud Backup and AI credits are not included. The final amount is shown at checkout in OmniPOS.'}));
 }
 function renderContact(){
-  var b=D.business;if(!b||!b.any)return;
+  var b=D.business||{};
+  function policyUrl(value,fallback){
+    var v=String(value||'').trim();
+    if(/^\/(?!\/)[A-Za-z0-9._~\/-]*$/.test(v)&&v.indexOf('..')===-1)return v;
+    if(/^https:\/\/[^\s"'<>]+$/i.test(v))return v;
+    return fallback;
+  }
+  $('termsLink').href=policyUrl(b.termsUrl,'/terms');
+  $('privacyLink').href=policyUrl(b.privacyUrl,'/privacy');
+  $('refundLink').href=policyUrl(b.refundUrl,'/refund');
   var c=$('contactCard');clear(c);
-  if(b.name)c.appendChild(h('h3',{text:b.name}));
+  c.appendChild(h('h3',{text:b.name||'Need help?'}));
   if(b.email)c.appendChild(h('p',{},['Email: ',h('a',{href:'mailto:'+b.email,text:b.email})]));
   if(b.phone)c.appendChild(h('p',{text:'Phone: '+b.phone}));
   if(b.address)c.appendChild(h('p',{text:'Address: '+b.address}));
-  if(b.refundPolicy){c.appendChild(h('b',{text:'Refund and cancellation policy'}));c.appendChild(h('p',{style:'white-space:pre-line',text:b.refundPolicy}))}
-  var links=[];if(b.termsUrl)links.push(h('a',{href:b.termsUrl,target:'_blank',rel:'noopener noreferrer',text:'Terms of service'}));
-  if(b.privacyUrl)links.push(h('a',{href:b.privacyUrl,target:'_blank',rel:'noopener noreferrer',text:'Privacy policy'}));
-  if(b.refundUrl)links.push(h('a',{href:b.refundUrl,target:'_blank',rel:'noopener noreferrer',text:'Refund policy'}));
-  if(links.length){var p=h('p');links.forEach(function(a,i){if(i)p.appendChild(document.createTextNode(' · '));p.appendChild(a)});c.appendChild(p)}
-  $('contact').style.display='';
-  var tab=h('a',{href:'#contact',text:'Contact'});var t=$('tabs');t.insertBefore(tab,$('themeBtn'));
+  if(!b.email&&!b.phone&&!b.address)c.appendChild(h('p',{text:'Open Help in OmniPOS and send a Support Ticket for assistance.'}));
 }
 function renderAll(){renderBundles();renderModules();renderSubs();renderCloud();renderAI();renderCalc();
-  $('bm').className=cycle==='monthly'?'on':'';$('by').className=cycle==='yearly'?'on':''}
+  $('bm').className=cycle==='monthly'?'on':'';$('by').className=cycle==='yearly'?'on':'';
+  $('bm').setAttribute('aria-pressed',String(cycle==='monthly'));$('by').setAttribute('aria-pressed',String(cycle==='yearly'));
+  updateResultCount()}
 function start(){
-  if(!D||!D.success){$('bundleGrid').textContent='Pricing is temporarily unavailable.';return}
+  if(!D||!D.success||!Array.isArray(D.bundles)||!Array.isArray(D.oneTime)||!Array.isArray(D.subscriptions)
+    ||!Array.isArray(D.cloudBackup)||!D.ai||!Array.isArray(D.ai.tiers)||!Array.isArray(D.ai.extraPacks)
+    ||!Array.isArray(D.paymentMethods)){
+    $('loadStatus').textContent='Live pricing could not be loaded. Please refresh or try again shortly.';
+    $('loadStatus').className='status-line error';$('resultCount').textContent='Pricing unavailable';
+    ['bundleGrid','moduleGrid','subGrid','cloudGrid','aiGrid'].forEach(function(id){
+      $(id).appendChild(h('div',{class:'empty',text:'Pricing details are unavailable right now.'}));
+    });
+    var matrix=$('matrix');clear(matrix);
+    matrix.appendChild(h('tbody',{},[h('tr',{},[h('td',{text:'Bundle comparison is unavailable until pricing loads.'})])]));
+    $('picks').appendChild(h('div',{class:'empty',text:'The plan builder will be available when pricing loads.'}));
+    $('sum').appendChild(h('h3',{text:'Your estimate'}));
+    $('sum').appendChild(h('p',{class:'note',text:'No estimate is available until current pricing loads.'}));
+    renderContact();
+    return;
+  }
+  $('loadStatus').textContent='';$('loadStatus').className='status-line';
   $('pm').textContent='Pay with '+D.paymentMethods.join(', ');
   try{$('upd').textContent='Updated '+new Date(D.updatedAt).toLocaleString('en-PH',{dateStyle:'medium',timeStyle:'short'})}catch(e){}
   $('bm').onclick=function(){cycle='monthly';renderAll()};$('by').onclick=function(){cycle='yearly';renderAll()};
-  $('q').addEventListener('input',function(){query=this.value.trim().toLowerCase();renderBundles();renderModules();renderSubs();renderCloud();renderAI()});
+  $('q').addEventListener('input',function(){query=this.value.trim().toLowerCase();renderBundles();renderModules();renderSubs();renderCloud();renderAI();updateResultCount()});
   renderAll();renderContact();
 }
 function theme(){var r=document.documentElement;try{var t=localStorage.getItem('omniTheme');if(t)r.setAttribute('data-theme',t)}catch(e){}
@@ -271,7 +416,7 @@ function spy(){var links=[].slice.call(document.querySelectorAll('#tabs a'));
   document.querySelectorAll('section').forEach(function(s){io.observe(s)})}
 theme();spy();
 if(D&&D.success)start();
-else fetch('/relay/public/pricing').then(function(r){return r.json()}).then(function(j){D=j;start()}).catch(function(){D=null;start()});
+else fetch('/relay/public/pricing').then(function(r){if(!r.ok)throw new Error('Pricing request failed');return r.json()}).then(function(j){D=j;start()}).catch(function(){D=null;start()});
 })();
 </script>
 </body>
