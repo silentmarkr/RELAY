@@ -199,7 +199,9 @@ function buildNoscript(data) {
 
 function register(app, deps, opts = {}) {
     const rateLimit = opts.rateLimit || (() => (req, res, next) => next());
-    const templatePath = path.join(__dirname, 'public', 'pricing-public.html');
+    // Nasa public/admin/ ang file sa project na ito (dating public/ lang ang hinahanap kaya laging "Pricing is temporarily unavailable").
+    const templateCandidates = [path.join(__dirname, 'public', 'admin', 'pricing-public.html'), path.join(__dirname, 'public', 'pricing-public.html')];
+    const templatePath = templateCandidates.find((f) => fs.existsSync(f)) || templateCandidates[0];
     let template = null;
     const getTemplate = () => {
         if (template === null || process.env.NODE_ENV === 'development') template = fs.readFileSync(templatePath, 'utf8');
