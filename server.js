@@ -10326,6 +10326,7 @@ app.post('/relay/client/kiosk-dev-pin/verify', rateLimit('client-kiosk-dev-pin',
 // file sa disk ang gamit (mawawala sa redeploy). Mga app na pinapayagan: tingnan ang APP_UPDATE_APPS.
 // PAALALA: tatanggapin lang ng Android ang update kung PAREHO ang signing key ng naka-install na app at ng bagong APK.
 const apkInfo = require('./apk-info');
+const publicAppDownloadAccess = require('./public-app-download-access');
 // packageName ay kinukumpara sa nababasa sa loob ng APK, kaya hindi ka makakapag-upload ng maling app.
 // group 'companion' = ang 5 companion apps ng OmniPOS Native (Settings > Install other apps > Get latest online). Ang `companionId` ay
 // ang id na ginagamit ng native app at ng Companion Apps allow/deny control (OMNIKIOSK, KITCHENKIOSK, ...).
@@ -10341,8 +10342,77 @@ const APP_UPDATE_APPS = {
 };
 const APP_UPDATE_MAX_BYTES = Math.max(1, Number(process.env.APP_UPDATE_MAX_MB || 60)) * 1024 * 1024;
 const APP_UPDATE_DIR = path.join(__dirname, 'app-updates');
+const APP_PUBLIC_DOWNLOADS_KEY = 'app-public-downloads';
+const APP_PUBLIC_DOWNLOADS_PATH = path.join(APP_UPDATE_DIR, 'public-downloads.json');
 let appUpdateSchemaReady = null;
 function appUpdatePool() { return pgPoolDevices || pgPool || null; }
+function normalizeAppPublicDownloads(raw) {
+    return { omniposnative: !!(raw && typeof raw === 'object' && raw.omniposnative === true) };
+}
+async function loadAppPublicDownloads() {
+    let stored;
+    try { stored = await getPersistentJSON(APP_PUBLIC_DOWNLOADS_KEY, null, { strict: true }); }
+    catch (err) { return { omniposnative: false }; } // storage errors fail closed
+    if (stored !== null) return normalizeAppPublicDownloads(stored);
+    try { return normalizeAppPublicDownloads(JSON.parse(readStateFileSync(APP_PUBLIC_DOWNLOADS_PATH))); }
+    catch (err) { return { omniposnative: false }; }
+}
+async function saveAppPublicDownloads(raw) {
+    const state = normalizeAppPublicDownloads(raw);
+    const serialized = JSON.stringify(state);
+    const pool = appUpdatePool();
+    // Awaited direct write: the background write queue swallows its final failure, so the admin would see "success"
+    // even though nothing was stored (and the lock would silently revert after a restart).
+    if (pool) {
+        await queryWithRetry(pool,
+            `INSERT INTO relay_kv_store (key, value, updated_at) VALUES ($1, $2::jsonb, now())
+             ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+            [REDIS_KEY_PREFIX + APP_PUBLIC_DOWNLOADS_KEY, serialized], { maxAttempts: 3 });
+        return;
+    }
+    if (redisClient) {
+        await redisClient.set(REDIS_KEY_PREFIX + APP_PUBLIC_DOWNLOADS_KEY, serialized);
+        return;
+    }
+    fs.mkdirSync(APP_UPDATE_DIR, { recursive: true });
+    atomicWriteFileSync(APP_PUBLIC_DOWNLOADS_PATH, serialized);
+}
+async function loadAppDownloadLocks() {
+    const [native, companion] = await Promise.all([loadAppPublicDownloads(), loadCompanionAppsState()]);
+    return { native, companion };
+}
+function appPublicDownloadAllowed(id, def, locks) {
+    return publicAppDownloadAccess.isAllowed(id, def, locks && locks.native, locks && locks.companion);
+}
+// Optional client authentication for the public app routes. Anonymous callers are judged only by the global public
+// setting. A licensed client that sends its own credential (x-relay-key + x-relay-installation-id) is also judged by
+// its own rule, so a store allowed in Companion Apps, or a registered OmniPOS install updating itself, is not blocked.
+// Missing or invalid credentials simply mean "anonymous"; this never rejects the request.
+function tryAuthenticatedClient(req) {
+    if (!req || !req.headers) return Promise.resolve(null);
+    if (req._appDlClient !== undefined) return Promise.resolve(req._appDlClient);
+    if (!req.headers['x-relay-key']) { req._appDlClient = null; return Promise.resolve(null); }
+    return new Promise((resolve) => {
+        let settled = false;
+        const done = (v) => { if (settled) return; settled = true; req._appDlClient = v; resolve(v); };
+        const quiet = { headersSent: false, status() { return this; }, json() { done(null); return this; } };
+        try { requireApiKey(req, quiet, () => done(req.relayClient || null)); } catch (e) { done(null); }
+    });
+}
+function clientMayUseCompanion(companionState, client, def) {
+    return !!(client && client.installationId && def && def.companionId
+        && companionAppsControl.resolve(companionState, client.installationId).allowed.includes(def.companionId));
+}
+async function isAppPublicDownloadAllowed(id, def, req) {
+    if (!publicAppDownloadAccess.isControlled(id, def)) return true;
+    const isNative = id === 'omniposnative';
+    const nativeState = isNative ? await loadAppPublicDownloads() : null;
+    const companionState = isNative ? null : await loadCompanionAppsState();
+    if (publicAppDownloadAccess.isAllowed(id, def, nativeState, companionState)) return true;
+    const client = await tryAuthenticatedClient(req);
+    if (!client) return false;
+    return isNative ? true : clientMayUseCompanion(companionState, client, def);
+}
 async function ensureAppUpdateSchema() {
     const pool = appUpdatePool();
     if (!pool) return false;
@@ -10478,14 +10548,32 @@ app.get('/relay/admin/api/app-updates', requireAdminKey, async (req, res) => {
     try {
         const meta = await loadAppUpdateMeta();
         const defs = await loadAppDefs();
+        const locks = await loadAppDownloadLocks();
         let dls = {};
         try { dls = await loadAppDownloads(); } catch (e) { /* hindi dapat mabigo ang listahan dahil sa bilang */ }
         res.set('Cache-Control', 'no-store');
         res.json({ success: true, maxMb: APP_UPDATE_MAX_BYTES / 1048576, storage: appUpdatePool() ? 'postgres' : 'disk (wiped on redeploy!)',
             apps: Object.keys(defs).map((id) => ({ id, label: defs[id].label, group: defs[id].custom ? 'custom' : (defs[id].group || 'other'), custom: !!defs[id].custom,
                 fileName: defs[id].fileName, packageName: defs[id].packageName || '', current: meta[id] ? publicAppUpdateInfo(id, meta[id]) : null,
+                ...(publicAppDownloadAccess.isControlled(id, defs[id]) ? { publicDownloadAllowed: appPublicDownloadAllowed(id, defs[id], locks) } : {}),
                 downloads: summarizeAppDownloads(dls, id, meta[id] ? meta[id].versionCode : null),
                 ...(meta[id] ? appShareLinks(req, id) : {}) })) });
+    } catch (err) { res.status(500).json({ success: false, message: err.message }); }
+});
+app.post('/relay/admin/api/app-updates/public-download', requireAdminKey, rateLimit('app-public-download-set', 60, 60 * 60 * 1000), async (req, res) => {
+    try {
+        const body = req.body || {};
+        if (String(body.app || '') !== 'omniposnative') {
+            return res.status(400).json({ success: false, message: 'Only the OmniPOS Native public download can be changed here.' });
+        }
+        if (typeof body.enabled !== 'boolean') {
+            return res.status(400).json({ success: false, message: 'A boolean enabled value is required.' });
+        }
+        const state = await loadAppPublicDownloads();
+        state.omniposnative = body.enabled;
+        await saveAppPublicDownloads(state);
+        res.set('Cache-Control', 'no-store');
+        res.json({ success: true, publicDownloadAllowed: state.omniposnative });
     } catch (err) { res.status(500).json({ success: false, message: err.message }); }
 });
 // Upload: raw na APK sa body (Content-Type: application/octet-stream). Metadata sa headers.
@@ -10612,7 +10700,7 @@ app.post('/relay/admin/api/app-updates/downloads/reset', requireAdminKey, rateLi
         res.json({ success: true });
     } catch (err) { res.status(500).json({ success: false, message: err.message }); }
 });
-// PUBLIC: pinakabagong bersyon (maliit na JSON) at ang mismong APK. Walang key; walang client data.
+// PUBLIC update metadata endpoint. For OmniPOS Native and companion apps, the admin lock hides the update and blocks the APK route.
 app.get('/relay/public/app-update/latest', rateLimit('public-app-update-latest', 120, 60 * 60 * 1000), async (req, res) => {
     try {
         let id = String(req.query.app || '');
@@ -10621,26 +10709,33 @@ app.get('/relay/public/app-update/latest', rateLimit('public-app-update-latest',
         const pkg = String(req.query.package || '');
         if (!id && pkg) id = Object.keys(defs).find((k) => defs[k].packageName && defs[k].packageName === pkg) || '';
         if (!appDefHas(defs, id)) return res.status(404).json({ success: false, message: 'Unknown app.' });
+        if (publicAppDownloadAccess.isControlled(id, defs[id]) && !(await isAppPublicDownloadAllowed(id, defs[id], req))) {
+            return res.json({ success: true, available: false, locked: true });
+        }
         const meta = await loadAppUpdateMeta();
         if (!meta[id]) return res.json({ success: true, available: false });
         res.json({ success: true, available: true, ...publicAppUpdateInfo(id, meta[id]) });
     } catch (err) { res.status(500).json({ success: false, message: 'Could not read the update info right now.' }); }
 });
-// PUBLIC: lahat ng companion app sa ISANG tawag (para sa OmniPOS Native > Install other apps > Get latest online). Maliit na JSON lang,
-// walang APK at walang client data. Ang APK mismo ay kinukuha sa /relay/public/app-update/download?app=<id>. Ang allow/deny (lock) ay
-// hiwalay pa ring kontrolado ng Companion Apps page at ng signed command, at tinitingnan iyon ng native app bago mag-download.
+// PUBLIC: companion metadata for OmniPOS Native. Locked apps return no APK metadata; public download links use the global admin setting.
 app.get('/relay/public/companion-apps/latest', rateLimit('public-companion-apps-latest', 240, 60 * 60 * 1000), async (req, res) => {
     try {
         res.set('Cache-Control', 'no-store');
-        const meta = await loadAppUpdateMeta();
+        const [meta, companionState] = await Promise.all([loadAppUpdateMeta(), loadCompanionAppsState()]);
         const apps = {};
+        let client;
         for (const id of Object.keys(APP_UPDATE_APPS)) {
             const def = APP_UPDATE_APPS[id];
             if (def.group !== 'companion') continue;
             const m = meta[id];
-            apps[def.companionId] = m
+            let allowed = publicAppDownloadAccess.isAllowed(id, def, null, companionState);
+            if (!allowed) {
+                if (client === undefined) client = await tryAuthenticatedClient(req);
+                allowed = clientMayUseCompanion(companionState, client, def);
+            }
+            apps[def.companionId] = m && allowed
                 ? { available: true, app: id, fileName: def.fileName, packageName: def.packageName, ...publicAppUpdateInfo(id, m) }
-                : { available: false, app: id, fileName: def.fileName, packageName: def.packageName };
+                : { available: false, locked: !allowed, app: id, fileName: def.fileName, packageName: def.packageName };
         }
         res.json({ success: true, apps });
     } catch (err) { res.status(500).json({ success: false, message: 'Could not read the companion apps info right now.' }); }
@@ -10649,8 +10744,12 @@ app.get('/relay/public/companion-apps/latest', rateLimit('public-companion-apps-
 async function sendAppApk(id, req, res, source) {
     try {
         const meta = await loadAppUpdateMeta();
-        const def = (await loadAppDefs())[id];
+        const def = APP_UPDATE_APPS[id] || (await loadAppDefs())[id];
         if (!def || !meta[id]) return res.status(404).json({ success: false, message: 'Wala pang naka-upload na APK.' });
+        // Lock check first, so a locked app never costs a database read of the APK.
+        if (publicAppDownloadAccess.isControlled(id, def) && !(await isAppPublicDownloadAllowed(id, def, req))) {
+            return res.status(403).json({ success: false, code: 'APP_DOWNLOAD_LOCKED', message: 'This app download is locked by RELAY Admin.' });
+        }
         let buf = null;
         if (appUpdatePool()) {
             await ensureAppUpdateSchema();
@@ -10679,8 +10778,8 @@ app.get('/relay/public/app-update/download', rateLimit('public-app-update-downlo
 // Bawat APK na naka-upload sa App Updates page ay may sariling link na puwedeng ibigay kahit kanino (chat, QR, text):
 //   Page:    <RELAY>/relay/get/<app>            (pangalan, bersyon, laki, SHA-256 at malaking Download button)
 //   Direct:  <RELAY>/relay/get/<app>/download   (diretso sa .apk, para sa Chrome/Downloader na walang page)
-// Pampubliko ito at walang key (kapareho ng app-update/download); walang client data. Kapag inalis ang APK sa admin page,
-// namamatay din ang link. Parehong rate-limit bucket ang gamit ng page at ng download para hindi ma-spam.
+// The page and direct route are public but enforce the public-download lock for OmniPOS Native and companions. Other app groups
+// keep their existing behavior. Kapag inalis ang APK sa admin page, namamatay din ang link.
 function appShareBase(req) {
     return urlCheckOrigin(process.env.RELAY_PUBLIC_URL) || `${req.protocol}://${req.get('host')}`;
 }
@@ -10688,12 +10787,38 @@ function appShareLinks(req, id) {
     const base = appShareBase(req);
     return { shareUrl: `${base}/relay/get/${id}`, directUrl: `${base}/relay/get/${id}/download` };
 }
+app.get('/relay/public/app-downloads', rateLimit('public-app-downloads', 240, 60 * 60 * 1000), async (req, res) => {
+    try {
+        res.set('Cache-Control', 'no-store');
+        const [meta, locks] = await Promise.all([loadAppUpdateMeta(), loadAppDownloadLocks()]);
+        const ids = ['omniposnative'].concat(Object.keys(APP_UPDATE_APPS).filter((id) => APP_UPDATE_APPS[id].group === 'companion'));
+        const apps = ids.map((id) => {
+            const def = APP_UPDATE_APPS[id];
+            const allowed = appPublicDownloadAllowed(id, def, locks);
+            const current = meta[id] || null;
+            const canDownload = !!current && allowed;
+            return {
+                id, label: def.label, group: def.group || 'other',
+                published: !!current, locked: !allowed, canDownload,
+                ...(canDownload ? {
+                    versionName: current.versionName,
+                    size: current.size,
+                    shareUrl: `/relay/get/${encodeURIComponent(id)}`,
+                    downloadUrl: `/relay/get/${encodeURIComponent(id)}/download`
+                } : {})
+            };
+        });
+        res.json({ success: true, apps });
+    } catch (err) { res.status(500).json({ success: false, message: 'Could not read app download availability right now.' }); }
+});
 function appShareEsc(t) {
     return String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 function appShareSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
-function appSharePage(def, id, m, links) {
-    const body = m
+function appSharePage(def, id, m, links, locked) {
+    const body = locked
+        ? `<p class="none">This app is locked by RELAY Admin and is not available for public download right now.</p>`
+        : m
         ? `<div class="ver">Version <b>${appShareEsc(m.versionName)}</b> · ${appShareSize(m.size)} · ${appShareEsc(new Date(m.uploadedAt).toISOString().slice(0, 10))}</div>
 <a class="btn" href="${appShareEsc(links.directUrl)}" download="${appShareEsc(def.fileName)}">⬇️ Download the APK</a>
 ${m.notes ? `<p class="notes">${appShareEsc(m.notes)}</p>` : ''}
@@ -10716,8 +10841,9 @@ app.get('/relay/get/:app', rateLimit('public-app-update-download', 60, 60 * 60 *
         const defs = await loadAppDefs();
         if (!appDefHas(defs, id)) return res.status(404).type('text/plain').send('Unknown app.');
         const meta = await loadAppUpdateMeta();
+        const locked = publicAppDownloadAccess.isControlled(id, defs[id]) && !(await isAppPublicDownloadAllowed(id, defs[id]));
         res.set('Cache-Control', 'no-store');
-        res.type('html').send(appSharePage(defs[id], id, meta[id] || null, appShareLinks(req, id)));
+        res.type('html').send(appSharePage(defs[id], id, locked ? null : (meta[id] || null), appShareLinks(req, id), locked));
     } catch (err) { res.status(500).type('text/plain').send('Could not open the page right now.'); }
 });
 app.get('/relay/get/:app/download', rateLimit('public-app-update-download', 60, 60 * 60 * 1000), async (req, res) => {

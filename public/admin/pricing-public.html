@@ -115,6 +115,14 @@ summary{cursor:pointer;font-weight:750;font-size:14px}details p{margin:9px 0 0;c
 .contact-details p{font-size:12px;overflow-wrap:anywhere}
 .contact-details a,.footer-links a{color:var(--brand);text-decoration:none;font-weight:700}
 .contact-details a:hover,.footer-links a:hover{text-decoration:underline}
+.download-card{min-height:190px}
+.download-card .download-meta{color:var(--muted);font-size:13px}
+.download-card .download-status{font-size:12px;font-weight:750}
+.download-card .download-status.locked{color:var(--warn)}
+.download-card .download-status.pending{color:var(--muted)}
+.download-card .card-action{margin-top:auto;text-decoration:none}
+.download-card .download-details{font-size:12px;font-weight:700;text-decoration:none}
+.download-card .download-details:hover{text-decoration:underline}
 .empty{grid-column:1/-1;color:var(--muted);padding:18px;border:1px dashed var(--line);border-radius:14px;background:color-mix(in srgb,var(--card) 75%,transparent);font-size:13px}
 footer{margin:42px 0 0;padding:22px 0 34px;border-top:1px solid var(--line);color:var(--muted);font-size:12px}
 .footer-inner{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
@@ -122,20 +130,56 @@ footer{margin:42px 0 0;padding:22px 0 34px;border-top:1px solid var(--line);colo
 @media(hover:hover){.card:hover{transform:translateY(-4px);border-color:color-mix(in srgb,var(--brand) 32%,var(--line));box-shadow:var(--shadow-hover)}.card.best:hover{border-color:var(--brand)}}
 @media(max-width:760px){.wrap{padding-left:17px;padding-right:17px}.policy-grid{grid-template-columns:1fr}.section-head{align-items:flex-start;flex-direction:column}.sum{position:static}.grid.solo{grid-template-columns:minmax(0,1fr)}.grid.solo .offer-card{display:flex;align-items:flex-start}}
 @media(max-width:520px){header.hero{padding:34px 0 30px}.hero .meta{margin-top:17px}nav.tabs .wrap{gap:2px}nav.tabs a{padding:8px 9px;font-size:12px}#themeBtn{padding:7px 10px}.bar{gap:9px}.seg{width:100%}.seg button{flex:1}input[type=search]{max-width:none;width:100%;min-width:0}.result-count{margin-left:0}.grid{gap:12px}.card{padding:16px}.price{font-size:28px}section{padding-top:31px}}
+@media(min-width:900px){
+  html.desktop-tabs main.wrap>section:not(.active){display:none}
+  html.desktop-tabs header.hero{padding:24px 0}
+  html.desktop-tabs .hero .wrap{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(260px,.9fr);gap:32px;align-items:center}
+  html.desktop-tabs .hero h1{font-size:clamp(34px,3.2vw,44px);margin-bottom:8px}
+  html.desktop-tabs .hero p{font-size:15px;max-width:680px}
+  html.desktop-tabs .hero .meta{margin-top:0;justify-content:flex-end;align-content:center}
+  html.desktop-tabs nav.tabs .wrap{gap:3px;padding-top:5px;padding-bottom:5px}
+  html.desktop-tabs nav.tabs a{padding:7px 9px;font-size:12px}
+  html.desktop-tabs #themeBtn{padding:6px 10px}
+  html.desktop-tabs .bar{gap:10px;margin:12px 0 3px}
+  html.desktop-tabs .status-line{min-height:0}
+  html.desktop-tabs section{padding:20px 0 4px}
+  html.desktop-tabs .section-head{margin-bottom:12px}
+  html.desktop-tabs section h2{font-size:24px}
+  html.desktop-tabs section .sub{font-size:13px}
+  html.desktop-tabs .grid{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+  html.desktop-tabs .card{padding:15px;border-radius:15px;gap:8px}
+  html.desktop-tabs .card h3{font-size:15px}
+  html.desktop-tabs .card p{font-size:12px}
+  html.desktop-tabs .price{font-size:26px}
+  html.desktop-tabs ul.ticks{gap:5px;font-size:12px}
+  html.desktop-tabs #picks{grid-template-columns:repeat(2,minmax(0,1fr))}
+  html.desktop-tabs #picks>b{grid-column:1/-1}
+  html.desktop-tabs .pick{padding:8px 10px;gap:8px}
+  html.desktop-tabs .bundle-compare{margin-top:14px}
+  html.desktop-tabs .bundle-compare summary{font-size:13px}
+  html.desktop-tabs footer{margin-top:22px;padding:16px 0 22px}
+}
+@media(min-width:900px) and (orientation:landscape){
+  html.desktop-tabs .hero .wrap{grid-template-columns:minmax(0,1.6fr) minmax(300px,.8fr)}
+  html.desktop-tabs .grid{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}
+}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition-duration:.01ms!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
-@media print{nav.tabs,#themeBtn,.bar,.sum,.card-action{display:none!important}body{background:#fff;color:#000}.card,.policy-card{box-shadow:none;break-inside:avoid}section{padding-top:18px}}
+@media print{nav.tabs,#themeBtn,.bar,.sum,.card-action{display:none!important}html.desktop-tabs main.wrap>section{display:block!important}body{background:#fff;color:#000}.card,.policy-card{box-shadow:none;break-inside:avoid}section{padding-top:18px}}
 </style>
+<script>try{if(window.matchMedia('(min-width:900px)').matches)document.documentElement.classList.add('desktop-tabs')}catch(e){}</script>
 </head>
 <body>
 <header class="hero"><div class="wrap">
-  <p class="eyebrow">Clear pricing · built for your business</p>
-  <h1>OmniPOS pricing</h1>
-  <p>Point-of-sale and business management software for retail and food businesses in the Philippines. Pay once for modules, or subscribe only to what you use. All prices are in Philippine pesos (PHP).</p>
+  <div class="hero-copy">
+    <p class="eyebrow">Clear pricing · built for your business</p>
+    <h1>OmniPOS pricing</h1>
+    <p>Point-of-sale and business management software for retail and food businesses in the Philippines. Pay once for modules, or subscribe only to what you use. All prices are in Philippine pesos (PHP).</p>
+  </div>
   <div class="meta"><span class="pill">No login needed</span><span class="pill" id="pm"></span><span id="upd"></span></div>
 </div></header>
 
-<nav class="tabs"><div class="wrap" id="tabs">
-  <a href="#bundles">Bundles</a><a href="#modules">Modules</a><a href="#subscriptions">Subscriptions</a><a href="#cloud">Cloud Backup</a><a href="#ai">AI</a><a href="#calculator">Plan builder</a><a href="#faq">FAQ</a><a href="#policies">Policies</a>
+<nav class="tabs" aria-label="Pricing sections"><div class="wrap" id="tabs">
+  <a href="#bundles">Bundles</a><a href="#modules">Modules</a><a href="#subscriptions">Subscriptions</a><a href="#cloud">Cloud Backup</a><a href="#ai">AI</a><a href="#downloads">Downloads</a><a href="#calculator">Plan builder</a><a href="#faq">FAQ</a><a href="#policies">Policies</a>
   <button id="themeBtn" type="button" aria-label="Toggle dark mode">Theme</button>
 </div></nav>
 
@@ -148,8 +192,8 @@ footer{margin:42px 0 0;padding:22px 0 34px;border-top:1px solid var(--line);colo
   </div>
   <p class="status-line" id="loadStatus" role="status" aria-live="polite">Loading current pricing…</p>
 
-  <section id="bundles"><div class="section-head"><div><p class="eyebrow">One-time · best value</p><h2>Upgrade bundles</h2><p class="sub">One-time payment. Bundles include several modules for less than buying them one by one.</p></div></div><div class="grid" id="bundleGrid"></div>
-    <h3 style="margin:22px 0 10px">What is in each bundle</h3><div class="tablewrap"><table id="matrix"></table></div></section>
+  <section id="bundles" class="active"><div class="section-head"><div><p class="eyebrow">One-time · best value</p><h2>Upgrade bundles</h2><p class="sub">One-time payment. Bundles include several modules for less than buying them one by one.</p></div></div><div class="grid" id="bundleGrid"></div>
+    <details class="bundle-compare"><summary>Compare what's included in each bundle</summary><div class="tablewrap"><table id="matrix"></table></div></details></section>
 
   <section id="modules"><div class="section-head"><div><p class="eyebrow">Own it · pay once</p><h2>One-time modules and themes</h2><p class="sub">Pay once, keep it. Also available inside the bundles above.</p></div></div><div class="grid" id="moduleGrid"></div></section>
 
@@ -159,6 +203,11 @@ footer{margin:42px 0 0;padding:22px 0 34px;border-top:1px solid var(--line);colo
     <p class="note" style="margin-top:12px">Cloud Backup runs on tokens (1 token = ₱1). The plan price is the monthly maintenance fee; every sync also uses tokens. At normal frequency this is roughly equal to the plan price per month, so the “Starter Bundle” (2× the plan price) covers the fee plus about a month of auto-sync.</p></section>
 
   <section id="ai"><div class="section-head"><div><p class="eyebrow">On-demand assistance</p><h2>OmniPOS AI</h2><p class="sub">The AI Assistant subscription includes base monthly credits. Plans and packs add more credits.</p></div></div><div class="grid" id="aiGrid"></div></section>
+
+  <section id="downloads"><div class="section-head"><div><p class="eyebrow">Android apps</p><h2>OmniPOS &amp; companion app downloads</h2><p class="sub">Download the published app for your store. A download button appears only when the APK is published and unlocked in RELAY Admin.</p></div></div>
+    <div class="grid" id="downloadGrid" aria-live="polite"></div>
+    <p class="note" style="margin-top:12px">OmniPOS Native access is controlled in App Updates. Companion downloads follow the global Allow/Lock setting in Companion Apps; per-store overrides do not unlock anonymous public links.</p>
+  </section>
 
   <section id="calculator"><div class="section-head"><div><p class="eyebrow">Interactive estimate</p><h2>Build your own plan</h2><p class="sub">Add a module, theme, or subscription from its pricing card, or choose below. The estimate compares one-time items bought separately with available bundles.</p></div></div>
     <div class="calc"><div id="picks" style="display:grid;gap:8px"></div><aside class="card sum" id="sum" aria-live="polite"></aside></div></section>
@@ -188,12 +237,105 @@ window.__PRICING__ = /*__DATA__*/null;
 'use strict';
 var D = window.__PRICING__, cycle='monthly', query='';
 var selOne = {}, selSub = {};
+var downloadRefreshSeq=0;
+var sectionLinks=[].slice.call(document.querySelectorAll('#tabs a'));
+var pageSections=[].slice.call(document.querySelectorAll('main.wrap > section'));
+function isDesktopLayout(){return !!(window.matchMedia&&window.matchMedia('(min-width:900px)').matches)}
+function showPricingSection(id,updateUrl){
+  var target=document.getElementById(id);
+  if(pageSections.indexOf(target)<0)return;
+  if(isDesktopLayout()){
+    document.documentElement.classList.add('desktop-tabs');
+    pageSections.forEach(function(s){s.classList.toggle('active',s===target)});
+  }
+  sectionLinks.forEach(function(a){
+    var active=a.getAttribute('href')==='#'+id;
+    a.classList.toggle('on',active);
+    if(active)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current');
+  });
+  if(updateUrl&&window.location.hash!=='#'+id&&window.history&&history.pushState)history.pushState(null,'','#'+id);
+}
+function setupPricingTabs(){
+  function syncDesktopTab(){
+    if(!isDesktopLayout()){document.documentElement.classList.remove('desktop-tabs');return}
+    var requested=window.location.hash.slice(1);
+    var valid=pageSections.some(function(s){return s.id===requested});
+    if(!valid)requested='bundles';
+    showPricingSection(requested,false);
+  }
+  sectionLinks.forEach(function(a){
+    a.addEventListener('click',function(ev){
+      if(a.getAttribute('href')==='#downloads')loadPublicDownloads();
+      if(!isDesktopLayout())return;
+      ev.preventDefault();
+      showPricingSection(a.getAttribute('href').slice(1),true);
+      var nav=document.querySelector('nav.tabs');
+      if(nav)nav.scrollIntoView({behavior:'smooth',block:'start'});
+    });
+  });
+  window.addEventListener('popstate',syncDesktopTab);
+  var mq=window.matchMedia&&window.matchMedia('(min-width:900px)');
+  if(mq){if(mq.addEventListener)mq.addEventListener('change',syncDesktopTab);else if(mq.addListener)mq.addListener(syncDesktopTab)}
+  syncDesktopTab();
+}
 function $(id){return document.getElementById(id)}
 function peso(n){return '₱'+Number(n).toLocaleString('en-PH',{maximumFractionDigits:0})}
 function h(tag,attrs,kids){var e=document.createElement(tag);attrs=attrs||{};for(var k in attrs){if(k==='class')e.className=attrs[k];else if(k==='text')e.textContent=attrs[k];else e.setAttribute(k,attrs[k])}(kids||[]).forEach(function(c){if(c)e.appendChild(typeof c==='string'?document.createTextNode(c):c)});return e}
 function match(name,desc){return !query||(name+' '+(desc||'')).toLowerCase().indexOf(query)>-1}
 function yearlySave(m,y){if(!m||!y)return 0;return Math.max(0,m*12-y)}
 function clear(e){while(e.firstChild)e.removeChild(e.firstChild)}
+function fileSizeLabel(n){
+  n=Number(n)||0;
+  return n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+}
+function safeDownloadPath(path){
+  return typeof path==='string'&&/^\/relay\/get\/[a-z0-9]+(?:\/download)?$/i.test(path)?path:null;
+}
+function renderPublicDownloads(apps){
+  var grid=$('downloadGrid');clear(grid);
+  if(!apps.length){grid.appendChild(h('div',{class:'empty',text:'No OmniPOS or companion apps are listed right now.'}));return}
+  apps.forEach(function(app){
+    var card=h('article',{class:'card download-card'});
+    card.appendChild(h('h3',{text:app.label||'OmniPOS app'}));
+    var downloadUrl=safeDownloadPath(app.downloadUrl);
+    var shareUrl=safeDownloadPath(app.shareUrl);
+    if(app.canDownload&&downloadUrl){
+      card.appendChild(h('p',{class:'download-meta',text:'Version '+String(app.versionName||'latest')+' · '+fileSizeLabel(app.size)}));
+      var button=h('a',{class:'card-action',href:downloadUrl,download:'', 'aria-label':'Download '+String(app.label||'app')});
+      button.appendChild(h('span',{class:'action-icon',text:'↓'}));
+      button.appendChild(h('span',{text:'Download APK'}));
+      card.appendChild(button);
+      if(shareUrl)card.appendChild(h('a',{class:'download-details',href:shareUrl,target:'_blank',rel:'noopener'},['Version details and SHA-256']));
+    }else if(app.locked){
+      card.appendChild(h('span',{class:'download-status locked',text:'🔒 Locked by RELAY Admin'}));
+      card.appendChild(h('p',{text:'The APK is not available for public download while locked.'}));
+    }else if(!app.published){
+      card.appendChild(h('span',{class:'download-status pending',text:'Not published yet'}));
+      card.appendChild(h('p',{text:'No current APK is available in RELAY.'}));
+    }else{
+      card.appendChild(h('span',{class:'download-status pending',text:'Temporarily unavailable'}));
+      card.appendChild(h('p',{text:'Refresh the page and try again shortly.'}));
+    }
+    grid.appendChild(card);
+  });
+}
+function loadPublicDownloads(){
+  var grid=$('downloadGrid');
+  if(!grid)return;
+  var seq=++downloadRefreshSeq;
+  clear(grid);grid.appendChild(h('div',{class:'empty',text:'Checking download access…'}));
+  fetch('/relay/public/app-downloads',{cache:'no-store'}).then(function(r){
+    if(!r.ok)throw new Error('Download availability request failed');
+    return r.json();
+  }).then(function(j){
+    if(seq!==downloadRefreshSeq)return;
+    if(!j||j.success!==true||!Array.isArray(j.apps))throw new Error('Invalid download availability response');
+    renderPublicDownloads(j.apps);
+  }).catch(function(){
+    if(seq!==downloadRefreshSeq)return;
+    clear(grid);grid.appendChild(h('div',{class:'empty',text:'Download availability is temporarily unavailable. Please refresh and try again.'}));
+  });
+}
 function addEstimateButton(card,selected,available,onClick){
   var btn=h('button',{class:'card-action'+(selected?' selected':''),type:'button','aria-pressed':String(!!selected)});
   btn.disabled=!available;
@@ -251,11 +393,29 @@ function renderBundles(){
     c.appendChild(h('h3',{text:b.name}));
     c.appendChild(h('div',{class:'price'},[peso(b.price),h('small',{text:' one-time'})]));
     if(b.savings>0){c.appendChild(h('div',{},[h('span',{class:'strike',text:peso(b.alaCarteTotal)}),' ',h('span',{class:'save',text:'Save '+peso(b.savings)+' ('+b.savingsPercent+'%)'})]))}
-    var ul=h('ul',{class:'ticks'});b.features.forEach(function(f){ul.appendChild(h('li',{text:f.name+(f.available?'':' (coming soon)')}))});
+    var ul=h('ul',{class:'ticks'});
+    var themeIds=D.oneTime.filter(function(f){return f.category==='theme'}).map(function(f){return String(f.id)});
+    var hasAllThemes=themeIds.length>0&&themeIds.every(function(id){
+      return b.features.some(function(f){return String(f.id)===id});
+    });
+    var themesAdded=false;
+    b.features.forEach(function(f){
+      if(hasAllThemes&&themeIds.indexOf(String(f.id))>-1){
+        if(!themesAdded){
+          var someThemesUnavailable=b.features.some(function(item){
+            return themeIds.indexOf(String(item.id))>-1&&!item.available;
+          });
+          ul.appendChild(h('li',{text:'All themes'+(someThemesUnavailable?' (some coming soon)':'')}));
+          themesAdded=true;
+        }
+        return;
+      }
+      ul.appendChild(h('li',{text:f.name+(f.available?'':' (coming soon)')}));
+    });
     c.appendChild(ul);
     var btn=addEstimateButton(c,bundleIsSelected(b),b.features.some(function(f){return f.available}),function(){
       selOne={};b.features.forEach(function(f){if(f.available)selOne[f.id]=true});
-      renderAll();$('calculator').scrollIntoView({behavior:'smooth',block:'start'});
+      renderAll();showPricingSection('calculator',true);$('calculator').scrollIntoView({behavior:'smooth',block:'start'});
     });
     btn.setAttribute('data-estimate-kind','bundle');btn.setAttribute('data-estimate-id',b.id);
     g.appendChild(c);
@@ -412,9 +572,9 @@ function theme(){var r=document.documentElement;try{var t=localStorage.getItem('
   $('themeBtn').onclick=function(){var dark=r.getAttribute('data-theme')?r.getAttribute('data-theme')==='dark':window.matchMedia('(prefers-color-scheme:dark)').matches;var n=dark?'light':'dark';r.setAttribute('data-theme',n);try{localStorage.setItem('omniTheme',n)}catch(e){}}}
 function spy(){var links=[].slice.call(document.querySelectorAll('#tabs a'));
   if(!('IntersectionObserver' in window))return;
-  var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){links.forEach(function(a){a.className=a.getAttribute('href')==='#'+e.target.id?'on':''})}})},{rootMargin:'-40% 0px -55% 0px'});
+  var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){links.forEach(function(a){var active=a.getAttribute('href')==='#'+e.target.id;a.className=active?'on':'';if(active)a.setAttribute('aria-current','location');else a.removeAttribute('aria-current')})}})},{rootMargin:'-40% 0px -55% 0px'});
   document.querySelectorAll('section').forEach(function(s){io.observe(s)})}
-theme();spy();
+setupPricingTabs();theme();spy();loadPublicDownloads();
 if(D&&D.success)start();
 else fetch('/relay/public/pricing').then(function(r){if(!r.ok)throw new Error('Pricing request failed');return r.json()}).then(function(j){D=j;start()}).catch(function(){D=null;start()});
 })();

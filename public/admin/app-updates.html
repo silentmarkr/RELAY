@@ -153,7 +153,7 @@ textarea.rn:focus{outline:2px solid rgba(34,229,255,.5);outline-offset:1px;borde
       <li><b>Storage:</b> APKs are kept in the <b>database</b>, not on the Render disk (which is wiped on every redeploy).</li>
       <li><b>Signing key matters.</b> Android only accepts an update when the new APK is signed with the <b>same key</b> as the installed app. Always build with the same keystore.</li>
     </ol>
-    Every uploaded app also gets a <b>share link</b> you can give to anyone to download and install it: the OmniPOS Native app itself, the companion apps, and WorkShiftData.
+    Public download links are checked by RELAY before every download. OmniPOS Native stays locked until you unlock its public download below. Companion APK links follow the <b>global</b> Allow/Lock switches in <a href="companion-apps.html">Companion Apps</a>; per-store overrides do not unlock anonymous public links.
   </div>
 </details>
 
@@ -268,6 +268,17 @@ textarea.rn:focus{outline:2px solid rgba(34,229,255,.5);outline-offset:1px;borde
         +'<div class="line"><span class="lb">Update check</span><span class="mono">'+esc(upd)+'</span><button class="btn sm copy" data-url="'+esc(upd)+'" data-l="Update-check link">Copy</button></div>'
         +'</div></div>';
     }
+    if(a.id==='omniposnative'){
+      const on=a.publicDownloadAllowed===true;
+      h+='<div class="blk"><div class="bh"><h3>Public download access</h3><span class="badge '+(on?'live':'none')+'">'+(on?'Unlocked':'Locked')+'</span></div>'
+        +'<p class="muted" style="font-size:.82rem;margin:0 0 10px">Controls the pricing-page link, share page, and direct APK download. Locked by default.</p>'
+        +'<button class="btn '+(on?'danger':'primary')+' public-toggle" data-enabled="'+(on?'true':'false')+'">'+(on?'🔒 Lock public download':'🔓 Unlock public download')+'</button></div>';
+    }else if(a.group==='companion'){
+      const on=a.publicDownloadAllowed===true;
+      h+='<div class="blk"><div class="bh"><h3>Public download access</h3><span class="badge '+(on?'live':'none')+'">'+(on?'Allowed globally':'Locked globally')+'</span></div>'
+        +'<p class="muted" style="font-size:.82rem;margin:0 0 8px">Public links follow the global setting; store-specific overrides do not apply.</p>'
+        +'<a class="btn sm" href="companion-apps.html">Manage in Companion Apps</a></div>';
+    }
     // upload
     h+='<div class="drop'+(f?' has':'')+'" tabindex="0" role="button" aria-label="Choose an APK file">'
       +'<input class="file" type="file" accept=".apk,application/vnd.android.package-archive">'
@@ -343,6 +354,21 @@ textarea.rn:focus{outline:2px solid rgba(34,229,255,.5);outline-offset:1px;borde
       if(rs)rs.onclick=async()=>{
         if(!await ask('Reset download counts?','The download counter for this app will be set back to 0.','Reset',true))return;
         try{await api('/relay/admin/api/app-updates/downloads/reset','POST',{app:id});toast('Counts reset.');await load()}catch(e){toast(e.message,true)}
+      };
+      const publicToggle=card.querySelector('.public-toggle');
+      if(publicToggle)publicToggle.onclick=async()=>{
+        const enabled=publicToggle.getAttribute('data-enabled')!=='true';
+        const title=enabled?'Unlock public OmniPOS downloads?':'Lock public OmniPOS downloads?';
+        const detail=enabled
+          ?'Anyone with the public pricing or share link can download the published OmniPOS Native APK.'
+          :'The pricing-page link, share page, direct APK route, and update check will stop serving OmniPOS Native.';
+        if(!await ask(title,detail,enabled?'Unlock':'Lock',!enabled))return;
+        publicToggle.disabled=true;
+        try{
+          await api('/relay/admin/api/app-updates/public-download','POST',{app:'omniposnative',enabled});
+          toast(enabled?'Public OmniPOS download unlocked.':'Public OmniPOS download locked.');
+          await load();
+        }catch(e){toast(e.message,true);publicToggle.disabled=false}
       };
       // release notes typed next to the upload: keep the draft (cards are re-rendered when a file is picked or a filter changes)
       const un=card.querySelector('textarea.un'), uc=card.querySelector('.uc');
