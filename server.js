@@ -10644,6 +10644,27 @@ app.post('/relay/admin/api/app-updates/delete', requireAdminKey, rateLimit('app-
 // BURA ang disk ng Render sa bawat deploy. Bawat imahe ay may random na id at public na link /relay/images/<id> (walang admin key).
 const IMAGE_UPLOAD_MAX_BYTES = Math.max(1, Number(process.env.IMAGE_UPLOAD_MAX_MB || 15)) * 1024 * 1024;
 const IMAGE_MIME_OK = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
+// Kategorya ng bawat screenshot (anong bahagi ng app ang ipinapakita). Ginagamit ng admin dropdown at ng filter chips sa homepage.
+// Ang id ay ang naka-save sa database; ang label ang lumalabas sa tao. Walang laman ('') = walang category.
+const IMAGE_CATEGORIES = [
+    { id: 'home', label: 'Home / Dashboard' },
+    { id: 'pos-terminal', label: 'POS terminal' },
+    { id: 'transactions', label: 'Transactions' },
+    { id: 'sales-report', label: 'Sales report' },
+    { id: 'inventory', label: 'Inventory' },
+    { id: 'customers', label: 'Customers' },
+    { id: 'receipts', label: 'Receipts & printers' },
+    { id: 'settings', label: 'Settings' },
+    { id: 'other', label: 'Other' }
+];
+function imageCategoryId(v) {
+    const id = String(v == null ? '' : v).trim();
+    return IMAGE_CATEGORIES.some((c) => c.id === id) ? id : '';
+}
+function imageCategoryLabel(id) {
+    const c = IMAGE_CATEGORIES.find((x) => x.id === id);
+    return c ? c.label : '';
+}
 let imageSchemaReady = null;
 async function ensureImageSchema() {
     const pool = appUpdatePool();
@@ -10655,7 +10676,8 @@ async function ensureImageSchema() {
             .then(() => queryWithRetry(pool, `ALTER TABLE relay_images
                 ADD COLUMN IF NOT EXISTS home_show BOOLEAN NOT NULL DEFAULT FALSE,
                 ADD COLUMN IF NOT EXISTS caption TEXT NOT NULL DEFAULT '',
-                ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0`, []))
+                ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0,
+                ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT ''`, []))
             .then(() => true).catch((e) => { imageSchemaReady = null; throw e; });
     }
     return imageSchemaReady;
@@ -10685,20 +10707,22 @@ app.post('/relay/admin/api/images/upload', requireAdminKey, rateLimit('image-upl
             const shown = await queryWithRetry(appUpdatePool(), 'SELECT COUNT(*)::int AS n FROM relay_images WHERE home_show = TRUE', []);
             if ((shown.rows[0] && shown.rows[0].n) >= HOME_GALLERY_MAX) homeShow = false;
         }
+        // Optional: category at upload time (x-category: pos-terminal, sales-report, ...). Unknown values are ignored.
+        const category = imageCategoryId(req.headers['x-category']);
         await queryWithRetry(appUpdatePool(),
-            'INSERT INTO relay_images (id, name, mime, size, data, home_show, caption, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,(SELECT COALESCE(MAX(sort_order), 0) + 1 FROM relay_images))',
-            [id, name, mime, buf.length, buf, homeShow, '']);
+            'INSERT INTO relay_images (id, name, mime, size, data, home_show, caption, sort_order, category) VALUES ($1,$2,$3,$4,$5,$6,$7,(SELECT COALESCE(MAX(sort_order), 0) + 1 FROM relay_images),$8)',
+            [id, name, mime, buf.length, buf, homeShow, '', category]);
         if (homeShow) invalidateHomeGallery();
         res.set('Cache-Control', 'no-store');
-        res.json({ success: true, image: { id, name, mime, size: buf.length, url: '/relay/images/' + id, homeShow, caption: '' } });
+        res.json({ success: true, image: { id, name, mime, size: buf.length, url: '/relay/images/' + id, homeShow, caption: '', category } });
     } catch (err) { res.status(500).json({ success: false, message: 'The image could not be saved: ' + err.message }); }
 });
 app.get('/relay/admin/api/images', requireAdminKey, async (req, res) => {
     try {
         if (!(await ensureImageSchema())) return res.json({ success: true, images: [], noDatabase: true });
-        const r = await queryWithRetry(appUpdatePool(), 'SELECT id, name, mime, size, created_at, home_show, caption, sort_order FROM relay_images ORDER BY created_at DESC LIMIT 500', []);
+        const r = await queryWithRetry(appUpdatePool(), 'SELECT id, name, mime, size, created_at, home_show, caption, sort_order, category FROM relay_images ORDER BY created_at DESC LIMIT 500', []);
         res.set('Cache-Control', 'no-store');
-        res.json({ success: true, homeMax: HOME_GALLERY_MAX, totalBytes: r.rows.reduce((n, x) => n + (Number(x.size) || 0), 0), images: r.rows.map((x) => ({ id: x.id, name: x.name, mime: x.mime, size: x.size, createdAt: x.created_at, url: '/relay/images/' + x.id, homeShow: !!x.home_show, caption: x.caption || '', sortOrder: Number(x.sort_order) || 0 })) });
+        res.json({ success: true, homeMax: HOME_GALLERY_MAX, categories: IMAGE_CATEGORIES, totalBytes: r.rows.reduce((n, x) => n + (Number(x.size) || 0), 0), images: r.rows.map((x) => ({ id: x.id, name: x.name, mime: x.mime, size: x.size, createdAt: x.created_at, url: '/relay/images/' + x.id, homeShow: !!x.home_show, caption: x.caption || '', category: imageCategoryId(x.category), sortOrder: Number(x.sort_order) || 0 })) });
     } catch (err) { res.status(500).json({ success: false, message: err.message }); }
 });
 app.post('/relay/admin/api/images/delete', requireAdminKey, rateLimit('image-delete', 120, 60 * 60 * 1000), async (req, res) => {
@@ -10724,6 +10748,13 @@ app.post('/relay/admin/api/images/update', requireAdminKey, rateLimit('image-upd
             if (typeof body.caption !== 'string') return res.status(400).json({ success: false, message: 'The caption must be text.' });
             params.push(body.caption.replace(/\s+/g, ' ').trim().slice(0, 80));
             sets.push('caption = $' + params.length);
+        }
+        if (Object.prototype.hasOwnProperty.call(body, 'category')) {
+            if (typeof body.category !== 'string') return res.status(400).json({ success: false, message: 'The category must be text.' });
+            const cat = body.category.trim();
+            if (cat && !imageCategoryId(cat)) return res.status(400).json({ success: false, message: 'Unknown category.' });
+            params.push(cat);
+            sets.push('category = $' + params.length);
         }
         if (Object.prototype.hasOwnProperty.call(body, 'homeShow')) {
             if (typeof body.homeShow !== 'boolean') return res.status(400).json({ success: false, message: 'homeShow must be true or false.' });
@@ -10764,14 +10795,15 @@ app.post('/relay/admin/api/images/home-order', requireAdminKey, rateLimit('image
 // Used by home-page.js: the images ticked "Show on homepage", in order. Throws on a database error so the page keeps its last good list.
 async function loadHomeGallery() {
     if (!(await ensureImageSchema())) return [];
-    const r = await queryWithRetry(appUpdatePool(), 'SELECT id, name, caption FROM relay_images WHERE home_show = TRUE ORDER BY sort_order ASC, created_at ASC LIMIT ' + HOME_GALLERY_MAX, []);
+    const r = await queryWithRetry(appUpdatePool(), 'SELECT id, name, caption, category FROM relay_images WHERE home_show = TRUE ORDER BY sort_order ASC, created_at ASC LIMIT ' + HOME_GALLERY_MAX, []);
     return r.rows.map((x) => {
         let caption = String(x.caption || '').trim();
         if (!caption) {
             const base = String(x.name || '').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/^\d+[\s._-]*/, '').replace(/[_-]+/g, ' ').trim();
             caption = base ? base.charAt(0).toUpperCase() + base.slice(1) : 'OmniPOS screenshot';
         }
-        return { src: '/site-img/' + x.id, caption };
+        const cat = imageCategoryId(x.category);
+        return { src: '/site-img/' + x.id, caption, cat, catLabel: imageCategoryLabel(cat) };
     });
 }
 // PUBLIC: only images that are ticked "Show on homepage". Separate from /relay/images/<id> so crawlers (robots.txt blocks /relay/) can see them.

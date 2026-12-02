@@ -44,14 +44,15 @@ button:disabled{opacity:.5;cursor:not-allowed}
 
 <section class="card"><h2>Mag-upload</h2>
 <label class="field">Pumili ng imahe (puwedeng marami)<input id="files" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple></label>
-<label class="chk"><input type="checkbox" id="homeShow" checked> Ipakita agad sa <b>Homepage</b> (Screenshots tab, hanggang <span id="homeMax">12</span>)</label>
+<label class="field" style="display:none">Category (anong bahagi ng app ang ipinapakita ng mga imaheng ito)<select id="upCat"><option value="">Walang category</option></select></label>
+<label class="chk"><input type="checkbox" id="homeShow" checked> Ipakita agad sa <b>Homepage</b> (App tour tab, hanggang <span id="homeMax">12</span>)</label>
 <label class="chk"><input type="checkbox" id="optimize" checked> I-optimize bago i-upload (max 1600 px, WEBP) &mdash; mas mabilis mag-load ang homepage</label>
 <p class="small" style="margin:2px 0 0 26px">Hindi ginagalaw ang GIF at WEBP. Ginagamit lang ang na-optimize kung talagang mas maliit ito kaysa sa orihinal. I-untick kung gusto mong ang eksaktong orihinal na file ang ma-save.</p>
 <button id="uploadBtn" class="primary" disabled style="margin-top:10px">⬆️ I-upload</button>
 <div id="prog" class="small" style="margin-top:8px"></div></section>
 
 <section class="card"><h2>Homepage gallery</h2>
-<p class="small">I-tick ang <b>Homepage</b> sa isang imahe para lumabas ito sa public na homepage (<a href="/" target="_blank" rel="noopener">tingnan</a>), sa tab na <b>Screenshots</b>. Gamitin ang ▲ ▼ para sa ayos at i-type ang caption. Lalabas ang pagbabago sa loob ng mga 1 minuto. Ang unang imahe rin ang lalabas na preview kapag ni-share ang link ng site.</p>
+<p class="small">I-tick ang <b>Homepage</b> sa isang imahe para lumabas ito sa public na homepage (<a href="/" target="_blank" rel="noopener">tingnan</a>), sa tab na <b>App tour</b> (may device frames, 3D tilt, zoom, filmstrip at slideshow ang viewer). Gamitin ang ▲ ▼ para sa ayos, i-type ang caption at piliin ang <b>Category</b> (POS terminal, Sales report, Transactions, atbp.). Kapag may dalawa o higit pang category, may filter chips sa homepage gallery. Lalabas ang pagbabago sa loob ng mga 1 minuto. Ang unang imahe rin ang lalabas na preview kapag ni-share ang link ng site.</p>
 <p id="homeCount" class="small"></p><div id="homeList" class="small">Mag-connect muna.</div></section>
 
 <section class="card"><h2>Lahat ng naka-upload</h2>
@@ -70,11 +71,14 @@ button:disabled{opacity:.5;cursor:not-allowed}
     return j;
   }
   const kb=n=>n>1048576?(n/1048576).toFixed(1)+' MB':Math.ceil(n/1024)+' KB';
-  let IMGS=[],HOMEMAX=12;
+  let IMGS=[],HOMEMAX=12,CATS=[];
+  function catOptions(sel){return '<option value="">Walang category</option>'+CATS.map(c=>'<option value="'+esc(c.id)+'"'+(c.id===sel?' selected':'')+'>'+esc(c.label)+'</option>').join('')}
+  function fillUpCat(){const el=$('upCat');if(!el)return;const cur=el.value;el.innerHTML=catOptions(cur);el.parentNode.style.display=CATS.length?'':'none'}
   function row(i,pos,shownCount){
     const full=location.origin+i.url;
     return '<div class="row" data-id="'+esc(i.id)+'"><a href="'+esc(i.url)+'" target="_blank" rel="noopener"><img src="'+esc(i.url)+'" alt="" loading="lazy" style="width:72px;height:72px;object-fit:cover;border-radius:8px;border:1px solid var(--line)"></a>'
       +'<span style="flex:1;min-width:190px"><input class="cap" data-cap="'+esc(i.id)+'" maxlength="80" placeholder="Caption sa homepage (optional)" value="'+esc(i.caption)+'" aria-label="Caption">'
+      +(CATS.length?'<select class="cap" data-catsel="'+esc(i.id)+'" aria-label="Category">'+catOptions(i.category||'')+'</select>':'')
       +'<br><b>'+esc(i.name)+'</b> <span class="small">'+kb(i.size)+' · '+new Date(i.createdAt).toLocaleDateString()+'</span><br><span class="mono">'+esc(full)+'</span></span>'
       +'<span class="ctl"><label class="chk" style="margin:0"><input type="checkbox" data-show="'+esc(i.id)+'"'+(i.homeShow?' checked':'')+'> Homepage</label>'
       +(i.homeShow?'<button data-up="'+esc(i.id)+'" title="Ilipat pataas"'+(pos===0?' disabled':'')+'>▲</button><button data-down="'+esc(i.id)+'" title="Ilipat pababa"'+(pos===shownCount-1?' disabled':'')+'>▼</button>':'')
@@ -92,12 +96,13 @@ button:disabled{opacity:.5;cursor:not-allowed}
   async function load(){
     const j=await api('/relay/admin/api/images','GET');
     if(j.noDatabase){IMGS=[];$('homeList').textContent='';$('list').textContent='Walang database na naka-connect, kaya hindi makakapag-save.';return}
-    IMGS=j.images||[];HOMEMAX=j.homeMax||12;render();
+    IMGS=j.images||[];HOMEMAX=j.homeMax||12;CATS=Array.isArray(j.categories)?j.categories:[];fillUpCat();render();
   }
   async function act(fn,okMsg){try{await fn();if(okMsg)say(okMsg);await load()}catch(e){say(e.message,true);try{await load()}catch(_){}}}
   document.addEventListener('click',e=>{
     const t=e.target.closest('button');if(!t)return;
-    if(t.dataset.copy){navigator.clipboard.writeText(t.dataset.copy).then(()=>say('Na-copy ang link.'),()=>say(t.dataset.copy));return}
+    if(t.dataset.copy){const txt=t.dataset.copy;
+      if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(()=>say('Na-copy ang link.'),()=>say(txt));else say(txt);return}
     if(t.dataset.del){if(!confirm('Burahin ang imahe? Mamamatay ang link nito at mawawala rin ito sa homepage.'))return;
       act(()=>api('/relay/admin/api/images/delete','POST',{id:t.dataset.del}),'Nabura.');return}
     const id=t.dataset.up||t.dataset.down;if(!id)return;
@@ -109,6 +114,11 @@ button:disabled{opacity:.5;cursor:not-allowed}
   document.addEventListener('change',e=>{
     const t=e.target;
     if(t.dataset&&t.dataset.show){const on=t.checked;act(()=>api('/relay/admin/api/images/update','POST',{id:t.dataset.show,homeShow:on}),on?'Ipapakita na sa homepage.':'Inalis na sa homepage.')}
+    else if(t.dataset&&t.dataset.catsel){
+      const id=t.dataset.catsel,val=t.value,cur=IMGS.find(i=>i.id===id);
+      if(cur&&(cur.category||'')===val)return;
+      api('/relay/admin/api/images/update','POST',{id,category:val}).then(()=>{if(cur)cur.category=val;say(val?'Na-save ang category.':'Inalis ang category.')}).catch(e=>{say(e.message,true);load().catch(()=>{})});
+    }
     else if(t.dataset&&t.dataset.cap){
       // Huwag i-render ulit ang buong listahan dito: mawawala ang tina-type mo sa susunod na caption box.
       const id=t.dataset.cap,val=t.value.replace(/\s+/g,' ').trim().slice(0,80),cur=IMGS.find(i=>i.id===id);
@@ -146,7 +156,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
     for(let k=0;k<fs.length;k++){const f=fs[k];$('prog').textContent='Ina-upload '+(k+1)+'/'+fs.length+': '+f.name;
       try{
         const o=$('optimize').checked?await optimize(f):{body:f,name:f.name,saved:0};
-        const r=await fetch('/relay/admin/api/images/upload',{method:'POST',headers:Object.assign({'Content-Type':'application/octet-stream','x-filename':encodeURIComponent(o.name),'x-home-show':$('homeShow').checked?'1':'0'},hdr()),body:o.body});
+        const r=await fetch('/relay/admin/api/images/upload',{method:'POST',headers:Object.assign({'Content-Type':'application/octet-stream','x-filename':encodeURIComponent(o.name),'x-home-show':$('homeShow').checked?'1':'0','x-category':$('upCat')?$('upCat').value:''},hdr()),body:o.body});
         let j={};try{j=await r.json()}catch(_){}
         if(!r.ok||j.success===false)throw new Error(j.message||('HTTP '+r.status));ok++;saved+=o.saved;
       }catch(e){say(f.name+': '+e.message,true)}}
