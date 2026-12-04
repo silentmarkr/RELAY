@@ -174,7 +174,7 @@ button:hover{border-color:#52739b}button:disabled{opacity:.45;cursor:not-allowed
       if(r.status==='pending'){
         const approve=document.createElement('button');approve.className='primary';approve.type='button';approve.textContent='✓ Verify & issue '+Number(r.tokens).toLocaleString()+' tokens';
         approve.onclick=async()=>{
-          if(!window.confirm('Only continue if you have confirmed this payment in your payment account. This will immediately add '+Number(r.tokens).toLocaleString()+' tokens to this client wallet.'))return;
+          if(!window.confirm('Only continue if your payment account really received ₱'+Number(r.amountPHP).toLocaleString('en-PH')+' (reference: '+(r.referenceNumber||'none')+'). This will immediately add '+Number(r.tokens).toLocaleString()+' tokens to this client wallet.'))return;
           approve.disabled=true;
           try{const result=await api('/token-payment-requests/'+encodeURIComponent(id)+'/approve',{reviewNote:$('reviewNote').value});say(result.alreadyIssued?'Tokens were already issued.':'Verified payment and issued '+Number(result.tokens).toLocaleString()+' tokens.');closeRequest();await loadRequests();}
           catch(error){say(error.message,true);approve.disabled=false;}

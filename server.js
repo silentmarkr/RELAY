@@ -3435,6 +3435,7 @@ async function ensureCloudTokenSchema() {
             client_note      TEXT,
             screenshot_mime  TEXT NOT NULL,
             screenshot_data  BYTEA NOT NULL,
+            screenshot_sha256 TEXT,
             status           TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'issued', 'rejected')),
             review_note      TEXT,
             reviewed_at      TIMESTAMPTZ,
@@ -3444,6 +3445,10 @@ async function ensureCloudTokenSchema() {
     `);
     await pgPool.query(`CREATE INDEX IF NOT EXISTS idx_token_payment_requests_status_created ON token_payment_requests (status, created_at DESC);`);
     await pgPool.query(`CREATE INDEX IF NOT EXISTS idx_token_payment_requests_installation ON token_payment_requests (installation_id, created_at DESC);`);
+    // Anti double-credit: the same screenshot (SHA-256) cannot be pending/issued twice. Older rows have NULL and are ignored.
+    await pgPool.query(`ALTER TABLE token_payment_requests ADD COLUMN IF NOT EXISTS screenshot_sha256 TEXT;`);
+    await pgPool.query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_token_payment_requests_sha_active ON token_payment_requests (screenshot_sha256) WHERE screenshot_sha256 IS NOT NULL AND status IN ('pending', 'issued');`);
+    await pgPool.query(`CREATE INDEX IF NOT EXISTS idx_token_payment_requests_reference_norm ON token_payment_requests ((regexp_replace(lower(reference_number), '[^a-z0-9]', '', 'g'))) WHERE reference_number IS NOT NULL;`);
     // AYOS: dating PayMongo lang, kaya walang "provider" column pa dati —
     // idinagdag ito para malaman ng webhook kung aling provider (PayMongo,
     // Xendit, Stripe, PayPal, ...) ang gumawa ng source_id/providerRefId na
@@ -19647,7 +19652,8 @@ function cleanPaymentRequestText(value, maxLength) {
         .slice(0, maxLength);
 }
 
-// The first enabled/uploaded developer QR is the default for all Omni Token buys.
+// Every enabled developer QR (the same list Support Developer shows) can be used for Omni Token buys.
+// The client may pick one with `qrId`; without it the first enabled QR is the default. The reply lists all enabled QRs.
 app.post('/relay/cloud-tokens/manual-payment/quote', requireApiKey, requireAllowedDevice, rateLimit('token-manual-quote', 40, 60 * 60 * 1000, (req) => req.body?.installationId), async (req, res) => {
     const installationId = String(req.body?.installationId || '').trim();
     if (!installationId) return res.status(400).json({ success: false, message: 'Missing installationId.' });
@@ -19655,7 +19661,9 @@ app.post('/relay/cloud-tokens/manual-payment/quote', requireApiKey, requireAllow
     if (!order) return res.status(400).json({ success: false, message: 'Choose a token package or enter a custom top-up of at least 50 tokens.' });
     try {
         const methods = await supportQrStore.listPublic();
-        const selected = methods[0];
+        const wantedQrId = typeof req.body?.qrId === 'string' ? req.body.qrId.trim().slice(0, 60) : '';
+        const selected = wantedQrId ? methods.find((m) => m.id === wantedQrId) : methods[0];
+        if (wantedQrId && !selected) return res.status(409).json({ success: false, message: 'That payment QR is no longer available. Please choose another one.' });
         if (!selected) return res.status(503).json({ success: false, message: 'No enabled payment QR is available. Please contact the developer.' });
         const qr = await supportQrStore.getPublicImage(selected.id);
         if (!qr || !qr.image) return res.status(503).json({ success: false, message: 'The default payment QR is temporarily unavailable. Please try again later.' });
@@ -19668,6 +19676,7 @@ app.post('/relay/cloud-tokens/manual-payment/quote', requireApiKey, requireAllow
             packageName: order.packageName,
             tokens: order.tokens,
             amountPHP: order.amountPHP,
+            methods: methods.map((m) => ({ id: m.id, label: m.label })),
             qr: { id: qr.id, label: qr.label, note: qr.note || '', image: qr.image }
         });
     } catch (err) {
@@ -19683,6 +19692,13 @@ app.post('/relay/cloud-tokens/manual-payment/submit', requireApiKey, requireAllo
     if (!pgPool) return res.status(503).json({ success: false, message: 'The payment request inbox is not available right now.' });
     const order = resolveManualTokenOrder(body);
     if (!order) return res.status(400).json({ success: false, message: 'The selected token package is no longer available. Please start again.' });
+    // The client sends the amount it was quoted. If the package price changed in between, the QR payment no longer matches: start over.
+    if (body.amountPHP != null && body.amountPHP !== '') {
+        const quoted = Number(body.amountPHP);
+        if (!Number.isFinite(quoted) || Math.round(quoted) !== order.amountPHP) {
+            return res.status(409).json({ success: false, message: 'The price of this package changed after your QR was prepared. Please start a new purchase so the amount matches.' });
+        }
+    }
     const screenshot = validateManualPaymentScreenshot(body.screenshotDataUrl);
     if (!screenshot.ok) return res.status(400).json({ success: false, message: screenshot.message });
     const qrId = String(body.qrId || '').trim();
@@ -19692,16 +19708,37 @@ app.post('/relay/cloud-tokens/manual-payment/submit', requireApiKey, requireAllo
     const payerName = cleanPaymentRequestText(body.payerName, 100);
     const paymentChannel = cleanPaymentRequestText(body.paymentChannel, 60);
     const clientNote = cleanPaymentRequestText(body.clientNote, 1000);
+    const screenshotSha = crypto.createHash('sha256').update(screenshot.bytes).digest('hex');
     try {
+        const already = await queryWithRetry(pgPool, 'SELECT installation_id, status FROM token_payment_requests WHERE request_id = $1', [requestId]);
+        if (!already.rows[0]) {
+            const pendingCount = await queryWithRetry(pgPool, `SELECT COUNT(*)::int AS n FROM token_payment_requests WHERE installation_id = $1 AND status = 'pending'`, [installationId]);
+            if ((pendingCount.rows[0] && pendingCount.rows[0].n) >= 5) {
+                return res.status(429).json({ success: false, message: 'You already have several payment proofs waiting for verification. Please wait for the developer to review them first.' });
+            }
+            // Compare references ignoring case, spaces and dashes ("1234 567 890" and "1234567890" are the same payment).
+            const refNorm = referenceNumber.toLowerCase().replace(/[^a-z0-9]/g, '');
+            const refKey = refNorm.length >= 6 ? refNorm : null;
+            const dup = await queryWithRetry(
+                pgPool,
+                `SELECT request_id FROM token_payment_requests
+                 WHERE status IN ('pending', 'issued') AND (screenshot_sha256 = $1 OR ($2::text IS NOT NULL AND regexp_replace(lower(reference_number), '[^a-z0-9]', '', 'g') = $2::text))
+                 LIMIT 1`,
+                [screenshotSha, refKey]
+            );
+            if (dup.rows[0]) {
+                return res.status(409).json({ success: false, message: 'This payment proof (screenshot or reference number) was already submitted. If you paid again, send the new payment\'s own screenshot and reference.' });
+            }
+        }
         const inserted = await queryWithRetry(
             pgPool,
             `INSERT INTO token_payment_requests
              (request_id, installation_id, package_id, package_name, tokens, amount_php, qr_id, qr_label,
-              reference_number, payer_name, payment_channel, client_note, screenshot_mime, screenshot_data)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+              reference_number, payer_name, payment_channel, client_note, screenshot_mime, screenshot_data, screenshot_sha256)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
              ON CONFLICT (request_id) DO NOTHING RETURNING request_id`,
             [requestId, installationId, order.packageId, order.packageName, order.tokens, order.amountPHP, qr.id, qr.label,
-                referenceNumber || null, payerName || null, paymentChannel || null, clientNote || null, screenshot.mime, screenshot.bytes]
+                referenceNumber || null, payerName || null, paymentChannel || null, clientNote || null, screenshot.mime, screenshot.bytes, screenshotSha]
         );
         if (!inserted.rows[0]) {
             const prior = await queryWithRetry(pgPool, 'SELECT installation_id, status FROM token_payment_requests WHERE request_id = $1', [requestId]);
@@ -19711,8 +19748,12 @@ app.post('/relay/cloud-tokens/manual-payment/submit', requireApiKey, requireAllo
             return res.json({ success: true, requestId, status: prior.rows[0].status, alreadyReceived: true });
         }
         logActivity(installationId, 'manual_token_payment_submitted', { requestId, tokens: order.tokens, amountPHP: order.amountPHP, qrLabel: qr.label });
+        sendTelegramNotification(`🧾 New Omni Token payment proof: ${order.tokens} tokens (₱${order.amountPHP}) — ref ${referenceNumber || 'not provided'} — installation ${installationId.slice(0, 12)}... Review it in RELAY Admin > Token Payment Requests.`).catch(() => {});
         res.json({ success: true, requestId, status: 'pending', message: 'Payment proof sent to the developer for verification.' });
     } catch (err) {
+        if (err && err.code === '23505') {
+            return res.status(409).json({ success: false, message: 'This payment proof was already submitted.' });
+        }
         console.error('⚠️ Manual token payment submission failed:', err && err.message);
         res.status(503).json({ success: false, message: 'Could not save your payment request right now. Your screenshot was not submitted; please try again.' });
     }
