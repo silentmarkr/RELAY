@@ -1978,8 +1978,8 @@ function getCloudBackupPlanPrice(tier, billingCycle) {
 // ===================================================================
 // CLOUD BACKUP TOKENS ("diamonds") — bagong currency na ginagamit ng
 // isang OMNIPOS installation para panatilihing ACTIVE ang cloud backup
-// sync nito (auto o manual). 1 token = ₱1. Binibili ito gamit ang
-// GCash/Maya/Online Banking (PayMongo), tapos "ginagastos" (consumed)
+// sync nito (auto o manual). 1 token = ₱1. Binibili ito gamit ang developer QR,
+// at ibinibigay lang pagkatapos ma-verify ang payment proof; tapos "ginagastos" (consumed)
 // isang beses kada successful sync — iyon ang dahilan kung bakit may
 // separate na "Auto-Sync" toggle sa OMNIPOS admin panel: kapag na-off
 // ito, hindi na sumusunod ang auto-schedule (nakakatipid ng tokens),
@@ -2766,6 +2766,16 @@ const PAYMONGO_ENV = process.env.PAYMONGO_ENV === 'live' ? 'live' : 'test';
 const PAYMONGO_SECRET_KEY = (PAYMONGO_ENV === 'live' ? process.env.PAYMONGO_LIVE_SECRET_KEY : process.env.PAYMONGO_TEST_SECRET_KEY) || null;
 const PAYMONGO_WEBHOOK_SECRET = (PAYMONGO_ENV === 'live' ? process.env.PAYMONGO_LIVE_WEBHOOK_SECRET : process.env.PAYMONGO_TEST_WEBHOOK_SECRET) || null;
 const PAYMONGO_API_BASE = 'https://api.paymongo.com/v1';
+const RELAY_PAYMENT_SWITCHES_KEY = 'relay_global_payment_switches_v1';
+// Ligtas na default: walang bagong PayMongo checkout hangga't hindi ito
+// tahasang ino-on ng admin sa RELAY. Nananatiling bukas ang webhook route
+// para makumpleto ang mga bayad na checkout na nasimulan bago i-disable.
+let RELAY_PAYMENT_SWITCHES = { paymongoEnabled: false };
+async function loadRelayPaymentSwitches() {
+    const saved = await getPersistentJSON(RELAY_PAYMENT_SWITCHES_KEY, null, { strict: true });
+    RELAY_PAYMENT_SWITCHES = { paymongoEnabled: !!(saved && saved.paymongoEnabled === true) };
+    return RELAY_PAYMENT_SWITCHES;
+}
 function paymongoAuthHeader() {
     return 'Basic ' + Buffer.from(`${PAYMONGO_SECRET_KEY}:`).toString('base64');
 }
@@ -3217,7 +3227,7 @@ const PAYMENT_METHOD_CATALOG = [
     { id: 'dragonpay_checkout', provider: 'dragonpay', label: 'GCash / InstaPay / PESONet / Over-the-Counter (Dragonpay)' }
 ];
 const PAYMENT_PROVIDERS_CONFIGURED = {
-    paymongo: () => !!PAYMONGO_SECRET_KEY,
+    paymongo: () => !!PAYMONGO_SECRET_KEY && RELAY_PAYMENT_SWITCHES.paymongoEnabled === true,
     xendit: () => !!XENDIT_SECRET_KEY,
     stripe: () => !!STRIPE_SECRET_KEY,
     paypal: () => !!(PAYPAL_CLIENT_ID && PAYPAL_CLIENT_SECRET),
@@ -3253,7 +3263,7 @@ function collectPaymongoCapabilityStrings(node, out, depth) {
     }
 }
 async function refreshPaymongoCapabilities(force) {
-    if (!PAYMONGO_SECRET_KEY) return;
+    if (!RELAY_PAYMENT_SWITCHES.paymongoEnabled || !PAYMONGO_SECRET_KEY) return;
     const now = Date.now();
     if (!force && paymongoCapabilityCache.types && now - paymongoCapabilityCache.at < PAYMONGO_CAPABILITY_TTL_MS) return;
     if (!force && now < paymongoCapabilityCache.nextTryAt) return;
@@ -3316,7 +3326,22 @@ async function createPaymentCheckout({ method, amountPHP, purchaseId, base, desc
         err.code = 'UNSUPPORTED_METHOD';
         throw err;
     }
-    if (m.provider === 'paymongo') await refreshPaymongoCapabilities(false);
+    if (m.provider === 'paymongo') {
+        try {
+            await loadRelayPaymentSwitches();
+        } catch (loadErr) {
+            RELAY_PAYMENT_SWITCHES = { paymongoEnabled: false };
+            const err = new Error('Could not verify RELAY payment controls. PayMongo checkout is safely blocked until settings storage is available.');
+            err.code = 'PAYMENT_SWITCH_UNAVAILABLE';
+            throw err;
+        }
+        if (!RELAY_PAYMENT_SWITCHES.paymongoEnabled) {
+            const err = new Error('PayMongo is globally disabled on RELAY. Use the uploaded manual QR payment option instead.');
+            err.code = 'PAYMONGO_DISABLED';
+            throw err;
+        }
+        await refreshPaymongoCapabilities(false);
+    }
     if (!isPaymentMethodAvailable(method)) {
         const configured = PAYMENT_PROVIDERS_CONFIGURED[m.provider] && PAYMENT_PROVIDERS_CONFIGURED[m.provider]();
         const err = new Error(configured
@@ -3393,6 +3418,32 @@ async function ensureCloudTokenSchema() {
             updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
         );
     `);
+    await pgPool.query(`
+        CREATE TABLE IF NOT EXISTS token_payment_requests (
+            request_id       TEXT PRIMARY KEY,
+            purchase_id      TEXT UNIQUE,
+            installation_id  TEXT NOT NULL,
+            package_id       TEXT,
+            package_name     TEXT NOT NULL,
+            tokens           NUMERIC NOT NULL,
+            amount_php       NUMERIC NOT NULL,
+            qr_id            TEXT NOT NULL,
+            qr_label         TEXT NOT NULL,
+            reference_number TEXT,
+            payer_name       TEXT,
+            payment_channel  TEXT,
+            client_note      TEXT,
+            screenshot_mime  TEXT NOT NULL,
+            screenshot_data  BYTEA NOT NULL,
+            status           TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'issued', 'rejected')),
+            review_note      TEXT,
+            reviewed_at      TIMESTAMPTZ,
+            created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+    `);
+    await pgPool.query(`CREATE INDEX IF NOT EXISTS idx_token_payment_requests_status_created ON token_payment_requests (status, created_at DESC);`);
+    await pgPool.query(`CREATE INDEX IF NOT EXISTS idx_token_payment_requests_installation ON token_payment_requests (installation_id, created_at DESC);`);
     // AYOS: dating PayMongo lang, kaya walang "provider" column pa dati —
     // idinagdag ito para malaman ng webhook kung aling provider (PayMongo,
     // Xendit, Stripe, PayPal, ...) ang gumawa ng source_id/providerRefId na
@@ -10644,27 +10695,6 @@ app.post('/relay/admin/api/app-updates/delete', requireAdminKey, rateLimit('app-
 // BURA ang disk ng Render sa bawat deploy. Bawat imahe ay may random na id at public na link /relay/images/<id> (walang admin key).
 const IMAGE_UPLOAD_MAX_BYTES = Math.max(1, Number(process.env.IMAGE_UPLOAD_MAX_MB || 15)) * 1024 * 1024;
 const IMAGE_MIME_OK = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' };
-// Kategorya ng bawat screenshot (anong bahagi ng app ang ipinapakita). Ginagamit ng admin dropdown at ng filter chips sa homepage.
-// Ang id ay ang naka-save sa database; ang label ang lumalabas sa tao. Walang laman ('') = walang category.
-const IMAGE_CATEGORIES = [
-    { id: 'home', label: 'Home / Dashboard' },
-    { id: 'pos-terminal', label: 'POS terminal' },
-    { id: 'transactions', label: 'Transactions' },
-    { id: 'sales-report', label: 'Sales report' },
-    { id: 'inventory', label: 'Inventory' },
-    { id: 'customers', label: 'Customers' },
-    { id: 'receipts', label: 'Receipts & printers' },
-    { id: 'settings', label: 'Settings' },
-    { id: 'other', label: 'Other' }
-];
-function imageCategoryId(v) {
-    const id = String(v == null ? '' : v).trim();
-    return IMAGE_CATEGORIES.some((c) => c.id === id) ? id : '';
-}
-function imageCategoryLabel(id) {
-    const c = IMAGE_CATEGORIES.find((x) => x.id === id);
-    return c ? c.label : '';
-}
 let imageSchemaReady = null;
 async function ensureImageSchema() {
     const pool = appUpdatePool();
@@ -10676,8 +10706,7 @@ async function ensureImageSchema() {
             .then(() => queryWithRetry(pool, `ALTER TABLE relay_images
                 ADD COLUMN IF NOT EXISTS home_show BOOLEAN NOT NULL DEFAULT FALSE,
                 ADD COLUMN IF NOT EXISTS caption TEXT NOT NULL DEFAULT '',
-                ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0,
-                ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT ''`, []))
+                ADD COLUMN IF NOT EXISTS sort_order INTEGER NOT NULL DEFAULT 0`, []))
             .then(() => true).catch((e) => { imageSchemaReady = null; throw e; });
     }
     return imageSchemaReady;
@@ -10707,22 +10736,20 @@ app.post('/relay/admin/api/images/upload', requireAdminKey, rateLimit('image-upl
             const shown = await queryWithRetry(appUpdatePool(), 'SELECT COUNT(*)::int AS n FROM relay_images WHERE home_show = TRUE', []);
             if ((shown.rows[0] && shown.rows[0].n) >= HOME_GALLERY_MAX) homeShow = false;
         }
-        // Optional: category at upload time (x-category: pos-terminal, sales-report, ...). Unknown values are ignored.
-        const category = imageCategoryId(req.headers['x-category']);
         await queryWithRetry(appUpdatePool(),
-            'INSERT INTO relay_images (id, name, mime, size, data, home_show, caption, sort_order, category) VALUES ($1,$2,$3,$4,$5,$6,$7,(SELECT COALESCE(MAX(sort_order), 0) + 1 FROM relay_images),$8)',
-            [id, name, mime, buf.length, buf, homeShow, '', category]);
+            'INSERT INTO relay_images (id, name, mime, size, data, home_show, caption, sort_order) VALUES ($1,$2,$3,$4,$5,$6,$7,(SELECT COALESCE(MAX(sort_order), 0) + 1 FROM relay_images))',
+            [id, name, mime, buf.length, buf, homeShow, '']);
         if (homeShow) invalidateHomeGallery();
         res.set('Cache-Control', 'no-store');
-        res.json({ success: true, image: { id, name, mime, size: buf.length, url: '/relay/images/' + id, homeShow, caption: '', category } });
+        res.json({ success: true, image: { id, name, mime, size: buf.length, url: '/relay/images/' + id, homeShow, caption: '' } });
     } catch (err) { res.status(500).json({ success: false, message: 'The image could not be saved: ' + err.message }); }
 });
 app.get('/relay/admin/api/images', requireAdminKey, async (req, res) => {
     try {
         if (!(await ensureImageSchema())) return res.json({ success: true, images: [], noDatabase: true });
-        const r = await queryWithRetry(appUpdatePool(), 'SELECT id, name, mime, size, created_at, home_show, caption, sort_order, category FROM relay_images ORDER BY created_at DESC LIMIT 500', []);
+        const r = await queryWithRetry(appUpdatePool(), 'SELECT id, name, mime, size, created_at, home_show, caption, sort_order FROM relay_images ORDER BY created_at DESC LIMIT 500', []);
         res.set('Cache-Control', 'no-store');
-        res.json({ success: true, homeMax: HOME_GALLERY_MAX, categories: IMAGE_CATEGORIES, totalBytes: r.rows.reduce((n, x) => n + (Number(x.size) || 0), 0), images: r.rows.map((x) => ({ id: x.id, name: x.name, mime: x.mime, size: x.size, createdAt: x.created_at, url: '/relay/images/' + x.id, homeShow: !!x.home_show, caption: x.caption || '', category: imageCategoryId(x.category), sortOrder: Number(x.sort_order) || 0 })) });
+        res.json({ success: true, homeMax: HOME_GALLERY_MAX, totalBytes: r.rows.reduce((n, x) => n + (Number(x.size) || 0), 0), images: r.rows.map((x) => ({ id: x.id, name: x.name, mime: x.mime, size: x.size, createdAt: x.created_at, url: '/relay/images/' + x.id, homeShow: !!x.home_show, caption: x.caption || '', sortOrder: Number(x.sort_order) || 0 })) });
     } catch (err) { res.status(500).json({ success: false, message: err.message }); }
 });
 app.post('/relay/admin/api/images/delete', requireAdminKey, rateLimit('image-delete', 120, 60 * 60 * 1000), async (req, res) => {
@@ -10748,13 +10775,6 @@ app.post('/relay/admin/api/images/update', requireAdminKey, rateLimit('image-upd
             if (typeof body.caption !== 'string') return res.status(400).json({ success: false, message: 'The caption must be text.' });
             params.push(body.caption.replace(/\s+/g, ' ').trim().slice(0, 80));
             sets.push('caption = $' + params.length);
-        }
-        if (Object.prototype.hasOwnProperty.call(body, 'category')) {
-            if (typeof body.category !== 'string') return res.status(400).json({ success: false, message: 'The category must be text.' });
-            const cat = body.category.trim();
-            if (cat && !imageCategoryId(cat)) return res.status(400).json({ success: false, message: 'Unknown category.' });
-            params.push(cat);
-            sets.push('category = $' + params.length);
         }
         if (Object.prototype.hasOwnProperty.call(body, 'homeShow')) {
             if (typeof body.homeShow !== 'boolean') return res.status(400).json({ success: false, message: 'homeShow must be true or false.' });
@@ -10795,15 +10815,14 @@ app.post('/relay/admin/api/images/home-order', requireAdminKey, rateLimit('image
 // Used by home-page.js: the images ticked "Show on homepage", in order. Throws on a database error so the page keeps its last good list.
 async function loadHomeGallery() {
     if (!(await ensureImageSchema())) return [];
-    const r = await queryWithRetry(appUpdatePool(), 'SELECT id, name, caption, category FROM relay_images WHERE home_show = TRUE ORDER BY sort_order ASC, created_at ASC LIMIT ' + HOME_GALLERY_MAX, []);
+    const r = await queryWithRetry(appUpdatePool(), 'SELECT id, name, caption FROM relay_images WHERE home_show = TRUE ORDER BY sort_order ASC, created_at ASC LIMIT ' + HOME_GALLERY_MAX, []);
     return r.rows.map((x) => {
         let caption = String(x.caption || '').trim();
         if (!caption) {
             const base = String(x.name || '').replace(/\.[a-z0-9]{2,5}$/i, '').replace(/^\d+[\s._-]*/, '').replace(/[_-]+/g, ' ').trim();
             caption = base ? base.charAt(0).toUpperCase() + base.slice(1) : 'OmniPOS screenshot';
         }
-        const cat = imageCategoryId(x.category);
-        return { src: '/site-img/' + x.id, caption, cat, catLabel: imageCategoryLabel(cat) };
+        return { src: '/site-img/' + x.id, caption };
     });
 }
 // PUBLIC: only images that are ticked "Show on homepage". Separate from /relay/images/<id> so crawlers (robots.txt blocks /relay/) can see them.
@@ -19244,56 +19263,9 @@ app.get('/relay/cloud-tokens/transaction-history', requireApiKey, requireAllowed
     }
 });
 app.post('/relay/cloud-tokens/purchase/create', requireApiKey, requireAllowedDevice, rateLimit('cloud-tokens-purchase-create', 20, 60 * 60 * 1000, (req) => req.body?.installationId), async (req, res) => {
-    const { installationId, packageId, customTokens, method, returnBaseUrl } = req.body;
-    if (!installationId) return res.status(400).json({ success: false, message: 'Missing installationId.' });
-    if (!pgPool) return res.status(503).json({ success: false, message: 'Postgres (DATABASE_URL) is not configured.' });
-    // AYOS: dating PayMongo lang ang tinatanggap dito. Ngayon, tinitignan
-    // sa PAYMENT_METHOD_CATALOG/PAYMENT_PROVIDERS_CONFIGURED (env-based)
-    // kung valid AT available ang hiniling na method — anumang provider
-    // ang nasa likod nito (PayMongo, Xendit, Stripe, PayPal, ...).
-    await refreshPaymongoCapabilities(false);
-    if (!isPaymentMethodAvailable(method)) {
-        const available = getAvailablePaymentMethods().map((m) => m.label).join(', ') || 'no payment method configured yet';
-        return res.status(400).json({ success: false, message: `This payment method is invalid or unavailable. Currently available: ${available}.` });
-    }
-    let tokens;
-    let resolvedPackageId = null;
-    if (packageId && getCloudTokenPackages()[packageId]) {
-        const pkg = getCloudTokenPackages()[packageId];
-        tokens = pkg.tokens;
-        resolvedPackageId = packageId;
-    } else if (typeof customTokens === 'number' && customTokens >= 50) {
-        tokens = Math.round(customTokens);
-    } else {
-        return res.status(400).json({ success: false, message: 'Please choose a Basic/Standard/Pro package, or enter a custom amount (minimum 50 tokens/₱50).' });
-    }
-    const amountPHP = tokens; 
-    const purchaseId = `TKN-${installationId.slice(0, 8)}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
-    const base = (returnBaseUrl && /^https?:\/\//.test(returnBaseUrl)) ? returnBaseUrl.replace(/\/$/, '') : `${req.protocol}://${req.get('host')}`;
-    urlCheckNoteClientBase(installationId, base, req);
-    try {
-        const checkout = await createPaymentCheckout({
-            method,
-            amountPHP,
-            purchaseId,
-            base,
-            description: `OmniPOS Cloud Backup Tokens (${tokens} token/s)`
-        });
-        await queryWithRetry(
-            pgPool,
-            `INSERT INTO cloud_token_purchases (purchase_id, installation_id, package_id, tokens, amount_php, method, source_id, provider, status)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')`,
-            [purchaseId, installationId, resolvedPackageId, tokens, amountPHP, method, checkout.providerRefId, checkout.provider]
-        );
-        logActivity(installationId, 'cloud_token_purchase_created', { purchaseId, tokens, amountPHP, method, provider: checkout.provider });
-        // AYOS: idinagdag ang qrCodeImageUrl/expiresAt para sa QR Ph (walang
-        // checkoutUrl ito — larawan ng QR ang ipapakita sa OMNIPOS sa halip
-        // na mag-open ng bagong tab). Null lang ito sa ibang method/provider.
-        res.json({ success: true, purchaseId, checkoutUrl: checkout.checkoutUrl || null, qrCodeImageUrl: checkout.qrCodeImageUrl || null, expiresAt: checkout.expiresAt || null, tokens, amountPHP });
-    } catch (err) {
-        const isConfigErr = err.code === 'PAYMONGO_NOT_CONFIGURED' || err.code === 'XENDIT_NOT_CONFIGURED' || err.code === 'STRIPE_NOT_CONFIGURED' || err.code === 'PAYPAL_NOT_CONFIGURED' || err.code === 'DRAGONPAY_NOT_CONFIGURED' || err.code === 'PROVIDER_NOT_CONFIGURED';
-        res.status(isConfigErr ? 503 : 502).json({ success: false, message: err.message });
-    }
+    // Sarado na ang legacy online token checkout. Ang bagong token flow ay
+    // manual QR + payment proof + developer verification sa Relay inbox.
+    return res.status(410).json({ success: false, code: 'MANUAL_QR_REQUIRED', message: 'Online token checkout is disabled. Submit payment using the uploaded RELAY QR code.' });
 });
 // Simpleng "processing" page na binabalikan ng checkout ng kahit anong
 // naka-configure na provider (PayMongo/Xendit/Stripe/PayPal) pagkatapos
@@ -19586,6 +19558,304 @@ const PUBLIC_DONATION_INSTALLATION_ID = 'verse-wallpaper';
 // Mga app na pinapayagang gumamit ng public donation routes. Ang "app" ay galing sa body ng live-create; kapag wala, "verse"
 // (kaya hindi masisira ang lumang Verse Wallpaper). Ang purchase id ay "DON-<app>-..." at ang installation id ay nasa mapa.
 const PUBLIC_DONATION_APPS = { verse: { installationId: 'verse-wallpaper', label: 'Verse Wallpaper' }, shiftpay: { installationId: 'shiftpay-app', label: 'ShiftPay' } };
+// Global PayMongo kill switch for every payment method routed through this
+// RELAY. Webhooks stay enabled so checkouts started before disabling can settle.
+app.get('/relay/admin/api/payment-controls', requireAdminKey, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json({
+        success: true,
+        paymongoEnabled: RELAY_PAYMENT_SWITCHES.paymongoEnabled === true,
+        mode: PAYMONGO_ENV,
+        hasSecretKey: !!PAYMONGO_SECRET_KEY,
+        hasWebhookSecret: !!PAYMONGO_WEBHOOK_SECRET
+    });
+});
+app.post('/relay/admin/api/payment-controls', requireAdminKey, rateLimit('payment-controls-save', 30, 60 * 60 * 1000), async (req, res) => {
+    const enabled = !!(req.body && req.body.paymongoEnabled === true);
+    if (enabled) {
+        if (!PAYMONGO_SECRET_KEY) return res.status(409).json({ success: false, message: 'Cannot enable PayMongo: the active mode has no secret API key configured on RELAY.' });
+        const expectedPrefix = PAYMONGO_ENV === 'live' ? 'sk_live_' : 'sk_test_';
+        if (!String(PAYMONGO_SECRET_KEY).startsWith(expectedPrefix)) return res.status(409).json({ success: false, message: `Cannot enable PayMongo: the active ${PAYMONGO_ENV} key does not match the expected key mode.` });
+        if (!PAYMONGO_WEBHOOK_SECRET) return res.status(409).json({ success: false, message: 'Cannot enable PayMongo: the active mode has no webhook signing secret configured.' });
+    }
+    const next = { paymongoEnabled: enabled };
+    const pool = pgPoolDevices || pgPool;
+    try {
+        if (pool) {
+            await queryWithRetry(
+                pool,
+                `INSERT INTO relay_kv_store (key, value, updated_at) VALUES ($1, $2::jsonb, now())
+                 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`,
+                [REDIS_KEY_PREFIX + RELAY_PAYMENT_SWITCHES_KEY, JSON.stringify(next)]
+            );
+        } else if (redisClient) {
+            await redisClient.set(REDIS_KEY_PREFIX + RELAY_PAYMENT_SWITCHES_KEY, JSON.stringify(next));
+        } else {
+            return res.status(503).json({ success: false, message: 'No persistent settings store is available; the PayMongo switch was not changed.' });
+        }
+        RELAY_PAYMENT_SWITCHES = next;
+        paymongoCapabilityCache = { types: null, at: 0, nextTryAt: 0 };
+        paymongoCapabilityInflight = null;
+        res.set('Cache-Control', 'no-store');
+        res.json({ success: true, paymongoEnabled: enabled, message: enabled ? 'PayMongo is enabled for new RELAY checkouts.' : 'PayMongo is disabled globally for new RELAY checkouts.' });
+    } catch (err) {
+        res.status(503).json({ success: false, message: `Could not save the PayMongo switch: ${err.message}` });
+    }
+});
+
+function resolveManualTokenOrder(body) {
+    const packageId = typeof body?.packageId === 'string' ? body.packageId.trim().slice(0, 60) : '';
+    const packages = getCloudTokenPackages();
+    if (packageId && packages[packageId]) {
+        const pkg = packages[packageId];
+        const tokens = Math.round(Number(pkg.tokens));
+        if (Number.isFinite(tokens) && tokens > 0) {
+            const amountPHP = Math.round(Number(pkg.amountPHP));
+            if (!Number.isFinite(amountPHP) || amountPHP <= 0) return null;
+            return { packageId, packageName: String(pkg.name || packageId).slice(0, 100), tokens, amountPHP };
+        }
+    }
+    const custom = Number(body?.customTokens);
+    if (Number.isFinite(custom) && Math.floor(custom) === custom && custom >= 50 && custom <= 1000000) {
+        const tokens = Math.round(custom);
+        return { packageId: null, packageName: 'Custom Omni Token top-up', tokens, amountPHP: tokens };
+    }
+    return null;
+}
+function validateManualPaymentScreenshot(raw) {
+    const match = typeof raw === 'string'
+        ? /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(raw.trim())
+        : null;
+    if (!match) return { ok: false, message: 'Upload a PNG, JPG or WEBP payment screenshot.' };
+    const mime = match[1];
+    let bytes;
+    try { bytes = Buffer.from(match[2], 'base64'); } catch (_) { return { ok: false, message: 'The screenshot could not be read.' }; }
+    if (!bytes.length || bytes.length > 900 * 1024) return { ok: false, message: 'The screenshot must be smaller than 900 KB. Choose a clearer, cropped image.' };
+    const isPng = bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+    const isJpg = bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    const isWebp = bytes.length > 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
+    if (!((mime === 'image/png' && isPng) || (mime === 'image/jpeg' && isJpg) || (mime === 'image/webp' && isWebp))) {
+        return { ok: false, message: 'The screenshot file contents do not match its image type.' };
+    }
+    return { ok: true, mime, bytes };
+}
+function cleanPaymentRequestText(value, maxLength) {
+    return String(value == null ? '' : value)
+        .replace(/[\u0000-\u001f\u007f<>]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, maxLength);
+}
+
+// The first enabled/uploaded developer QR is the default for all Omni Token buys.
+app.post('/relay/cloud-tokens/manual-payment/quote', requireApiKey, requireAllowedDevice, rateLimit('token-manual-quote', 40, 60 * 60 * 1000, (req) => req.body?.installationId), async (req, res) => {
+    const installationId = String(req.body?.installationId || '').trim();
+    if (!installationId) return res.status(400).json({ success: false, message: 'Missing installationId.' });
+    const order = resolveManualTokenOrder(req.body || {});
+    if (!order) return res.status(400).json({ success: false, message: 'Choose a token package or enter a custom top-up of at least 50 tokens.' });
+    try {
+        const methods = await supportQrStore.listPublic();
+        const selected = methods[0];
+        if (!selected) return res.status(503).json({ success: false, message: 'No enabled payment QR is available. Please contact the developer.' });
+        const qr = await supportQrStore.getPublicImage(selected.id);
+        if (!qr || !qr.image) return res.status(503).json({ success: false, message: 'The default payment QR is temporarily unavailable. Please try again later.' });
+        const requestId = `TREQ-${installationId.slice(0, 8)}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+        res.set('Cache-Control', 'no-store');
+        res.json({
+            success: true,
+            requestId,
+            packageId: order.packageId,
+            packageName: order.packageName,
+            tokens: order.tokens,
+            amountPHP: order.amountPHP,
+            qr: { id: qr.id, label: qr.label, note: qr.note || '', image: qr.image }
+        });
+    } catch (err) {
+        sendSupportQrError(res, err);
+    }
+});
+app.post('/relay/cloud-tokens/manual-payment/submit', requireApiKey, requireAllowedDevice, rateLimit('token-manual-submit', 8, 60 * 60 * 1000, (req) => req.body?.installationId), async (req, res) => {
+    const body = req.body || {};
+    const installationId = String(body.installationId || '').trim();
+    const requestId = String(body.requestId || '').trim();
+    if (!installationId) return res.status(400).json({ success: false, message: 'Missing installationId.' });
+    if (!/^TREQ-[A-Za-z0-9_-]{12,140}$/.test(requestId)) return res.status(400).json({ success: false, message: 'Invalid payment request reference.' });
+    if (!pgPool) return res.status(503).json({ success: false, message: 'The payment request inbox is not available right now.' });
+    const order = resolveManualTokenOrder(body);
+    if (!order) return res.status(400).json({ success: false, message: 'The selected token package is no longer available. Please start again.' });
+    const screenshot = validateManualPaymentScreenshot(body.screenshotDataUrl);
+    if (!screenshot.ok) return res.status(400).json({ success: false, message: screenshot.message });
+    const qrId = String(body.qrId || '').trim();
+    const qr = await supportQrStore.getPublicImage(qrId).catch(() => null);
+    if (!qr) return res.status(400).json({ success: false, message: 'The selected payment QR is no longer active. Please start again.' });
+    const referenceNumber = cleanPaymentRequestText(body.referenceNumber, 100);
+    const payerName = cleanPaymentRequestText(body.payerName, 100);
+    const paymentChannel = cleanPaymentRequestText(body.paymentChannel, 60);
+    const clientNote = cleanPaymentRequestText(body.clientNote, 1000);
+    try {
+        const inserted = await queryWithRetry(
+            pgPool,
+            `INSERT INTO token_payment_requests
+             (request_id, installation_id, package_id, package_name, tokens, amount_php, qr_id, qr_label,
+              reference_number, payer_name, payment_channel, client_note, screenshot_mime, screenshot_data)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+             ON CONFLICT (request_id) DO NOTHING RETURNING request_id`,
+            [requestId, installationId, order.packageId, order.packageName, order.tokens, order.amountPHP, qr.id, qr.label,
+                referenceNumber || null, payerName || null, paymentChannel || null, clientNote || null, screenshot.mime, screenshot.bytes]
+        );
+        if (!inserted.rows[0]) {
+            const prior = await queryWithRetry(pgPool, 'SELECT installation_id, status FROM token_payment_requests WHERE request_id = $1', [requestId]);
+            if (!prior.rows[0] || prior.rows[0].installation_id !== installationId) {
+                return res.status(409).json({ success: false, message: 'This payment request reference is already in use. Start a new purchase.' });
+            }
+            return res.json({ success: true, requestId, status: prior.rows[0].status, alreadyReceived: true });
+        }
+        logActivity(installationId, 'manual_token_payment_submitted', { requestId, tokens: order.tokens, amountPHP: order.amountPHP, qrLabel: qr.label });
+        res.json({ success: true, requestId, status: 'pending', message: 'Payment proof sent to the developer for verification.' });
+    } catch (err) {
+        console.error('⚠️ Manual token payment submission failed:', err && err.message);
+        res.status(503).json({ success: false, message: 'Could not save your payment request right now. Your screenshot was not submitted; please try again.' });
+    }
+});
+
+app.get('/relay/admin/api/token-payment-requests', requireAdminKey, async (req, res) => {
+    if (!pgPool) return res.status(503).json({ success: false, message: 'The token payment inbox database is not available.' });
+    const requested = String(req.query.status || 'pending');
+    const filter = ['pending', 'issued', 'rejected', 'all'].includes(requested) ? requested : 'pending';
+    const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 100));
+    try {
+        const result = await queryWithRetry(
+            pgPool,
+            `SELECT request_id, purchase_id, installation_id, package_id, package_name, tokens, amount_php,
+                    qr_id, qr_label, reference_number, payer_name, payment_channel, client_note,
+                    status, review_note, reviewed_at, created_at, updated_at
+             FROM token_payment_requests
+             WHERE ($1 = 'all' OR status = $1)
+             ORDER BY created_at DESC LIMIT $2`,
+            [filter, limit]
+        );
+        res.set('Cache-Control', 'no-store');
+        res.json({ success: true, requests: result.rows, status: filter, limit });
+    } catch (err) {
+        res.status(503).json({ success: false, message: `Could not load payment requests: ${err.message}` });
+    }
+});
+app.get('/relay/admin/api/token-payment-requests/:id', requireAdminKey, async (req, res) => {
+    if (!pgPool) return res.status(503).json({ success: false, message: 'The token payment inbox database is not available.' });
+    const requestId = String(req.params.id || '').trim();
+    try {
+        const result = await queryWithRetry(pgPool, 'SELECT * FROM token_payment_requests WHERE request_id = $1', [requestId]);
+        const row = result.rows[0];
+        if (!row) return res.status(404).json({ success: false, message: 'Payment request not found.' });
+        const imageBytes = Buffer.isBuffer(row.screenshot_data) ? row.screenshot_data : Buffer.from(row.screenshot_data || '');
+        res.set('Cache-Control', 'no-store');
+        res.json({
+            success: true,
+            request: {
+                requestId: row.request_id, purchaseId: row.purchase_id, installationId: row.installation_id,
+                packageId: row.package_id, packageName: row.package_name, tokens: Number(row.tokens),
+                amountPHP: Number(row.amount_php), qrId: row.qr_id, qrLabel: row.qr_label,
+                referenceNumber: row.reference_number, payerName: row.payer_name,
+                paymentChannel: row.payment_channel, clientNote: row.client_note, status: row.status,
+                reviewNote: row.review_note, reviewedAt: row.reviewed_at, createdAt: row.created_at,
+                screenshotDataUrl: `data:${row.screenshot_mime};base64,${imageBytes.toString('base64')}`
+            }
+        });
+    } catch (err) {
+        res.status(503).json({ success: false, message: `Could not load the payment request: ${err.message}` });
+    }
+});
+app.post('/relay/admin/api/token-payment-requests/:id/approve', requireAdminKey, rateLimit('token-payment-request-approve', 100, 60 * 60 * 1000), async (req, res) => {
+    if (!pgPool) return res.status(503).json({ success: false, message: 'The token wallet database is not available.' });
+    const requestId = String(req.params.id || '').trim();
+    const reviewNote = cleanPaymentRequestText(req.body?.reviewNote, 1000);
+    let client = null;
+    let committed = false;
+    let approved = null;
+    try {
+        client = await pgPool.connect();
+        await client.query('BEGIN');
+        const found = await client.query('SELECT * FROM token_payment_requests WHERE request_id = $1 FOR UPDATE', [requestId]);
+        const item = found.rows[0];
+        if (!item) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ success: false, message: 'Payment request not found.' });
+        }
+        if (item.status === 'issued') {
+            await client.query('COMMIT');
+            committed = true;
+            return res.json({ success: true, alreadyIssued: true, purchaseId: item.purchase_id });
+        }
+        if (item.status !== 'pending') {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ success: false, message: 'Only pending payment requests can be approved.' });
+        }
+        const purchaseId = `TKN-${String(item.installation_id).slice(0, 8)}-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`;
+        const tokens = Number(item.tokens);
+        const amountPHP = Number(item.amount_php);
+        await client.query(
+            `INSERT INTO cloud_token_purchases (purchase_id, installation_id, package_id, tokens, amount_php, method, source_id, provider, status)
+             VALUES ($1, $2, $3, $4, $5, 'manual_qr', $6, 'manual', 'paid')`,
+            [purchaseId, item.installation_id, item.package_id, tokens, amountPHP, requestId]
+        );
+        await client.query(
+            `INSERT INTO cloud_token_wallets (installation_id, balance_tokens, auto_sync_enabled)
+             VALUES ($1, 0, true) ON CONFLICT (installation_id) DO NOTHING`,
+            [item.installation_id]
+        );
+        const wallet = await client.query(
+            `UPDATE cloud_token_wallets SET balance_tokens = balance_tokens + $2,
+                debt_since = CASE WHEN balance_tokens + $2 >= $3::numeric THEN NULL ELSE debt_since END,
+                updated_at = now()
+             WHERE installation_id = $1 RETURNING balance_tokens`,
+            [item.installation_id, tokens, CLOUD_TOKEN_DEBT_RESUME_BUFFER_TOKENS]
+        );
+        if (!wallet.rows[0]) throw new Error('Could not update the client token wallet.');
+        const balanceAfter = Number(wallet.rows[0].balance_tokens);
+        await client.query(
+            `INSERT INTO cloud_token_ledger (installation_id, type, tokens, balance_after, note, category)
+             VALUES ($1, 'purchase', $2, $3, $4, 'TOKEN_PURCHASE')`,
+            [item.installation_id, tokens, balanceAfter, `Purchase ${purchaseId} (Manual QR)`]
+        );
+        await client.query(
+            `UPDATE token_payment_requests SET status = 'issued', purchase_id = $2, review_note = $3,
+                reviewed_at = now(), updated_at = now() WHERE request_id = $1`,
+            [requestId, purchaseId, reviewNote || null]
+        );
+        await client.query('COMMIT');
+        committed = true;
+        approved = { purchaseId, installationId: item.installation_id, tokens, amountPHP, balanceAfter };
+    } catch (err) {
+        if (client && !committed) {
+            try { await client.query('ROLLBACK'); } catch (_) {}
+        }
+        console.error('⚠️ Manual token payment approval failed:', err && err.message);
+        return res.status(503).json({ success: false, message: 'Could not approve and credit tokens. No approval was saved; please retry after checking the wallet.' });
+    } finally {
+        if (client) client.release();
+    }
+    invalidateWalletCache(approved.installationId);
+    logActivity(approved.installationId, 'manual_token_payment_approved', { requestId, purchaseId: approved.purchaseId, tokens: approved.tokens, amountPHP: approved.amountPHP });
+    res.json({ success: true, requestId, purchaseId: approved.purchaseId, tokens: approved.tokens, balanceAfter: approved.balanceAfter });
+});
+app.post('/relay/admin/api/token-payment-requests/:id/reject', requireAdminKey, rateLimit('token-payment-request-reject', 100, 60 * 60 * 1000), async (req, res) => {
+    if (!pgPool) return res.status(503).json({ success: false, message: 'The token payment inbox database is not available.' });
+    const requestId = String(req.params.id || '').trim();
+    const reviewNote = cleanPaymentRequestText(req.body?.reviewNote, 1000);
+    try {
+        const result = await queryWithRetry(
+            pgPool,
+            `UPDATE token_payment_requests SET status = 'rejected', review_note = $2, reviewed_at = now(), updated_at = now()
+             WHERE request_id = $1 AND status = 'pending' RETURNING request_id`,
+            [requestId, reviewNote || null]
+        );
+        if (!result.rows[0]) return res.status(409).json({ success: false, message: 'This request is missing or is no longer pending.' });
+        res.json({ success: true, requestId, status: 'rejected' });
+    } catch (err) {
+        res.status(503).json({ success: false, message: `Could not reject the payment request: ${err.message}` });
+    }
+});
+
 app.get('/relay/public/support-qr', rateLimit('public-support-qr-list', 60, 60 * 60 * 1000), async (req, res) => {
     try {
         res.set('Cache-Control', 'no-store');
@@ -25840,6 +26110,13 @@ async function bootstrapStores() {
         ensureBuildKvSchema(),
         ensureCloudTokenSchema()
     ]);
+    try {
+        await loadRelayPaymentSwitches();
+        console.log(`💳 RELAY PayMongo global switch loaded: ${RELAY_PAYMENT_SWITCHES.paymongoEnabled ? 'enabled' : 'disabled'}.`);
+    } catch (err) {
+        RELAY_PAYMENT_SWITCHES = { paymongoEnabled: false };
+        console.error('⚠️  RELAY PayMongo switch could not be loaded; kept safely disabled:', err && err.message);
+    }
     // Ibalik agad sa disk ang release zip (kung meron na naka-save sa Neon build
     // DB) bago pa man tumanggap ng unang download request — para hindi na
     // mag-503 ang unang user na mag-do-download pagkatapos ng redeploy/restart.

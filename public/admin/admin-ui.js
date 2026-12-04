@@ -19,6 +19,7 @@
       { t: 'Installation Data', d: 'Cloud backups per installation', ico: '🗄️', href: 'installations.html', k: 'cloud backup neon storage' },
       { t: 'Client Activation & Licensing', d: 'Issue and manage activation keys', ico: '🔑', href: 'client-activations.html', k: 'license key customer' },
       { t: 'Support Tickets', d: 'Help chatbot tickets and app bug reports (with photos)', ico: '🎫', href: 'tickets.html', k: 'help support' },
+      { t: 'Token Payment Requests', d: 'Review QR payment proof, issue Omni Tokens, global PayMongo switch', ico: '🧾', href: 'token-payment-requests.html', k: 'token payment request screenshot reference QR approve issue paymongo' },
       { t: 'Schools (Attendance)', d: 'School Gate / Parent Watch accounts', ico: '🏫', href: 'schools.html', k: 'school attendance parent qr' },
       { t: 'Client Cost Allocation', d: 'Neon cost per client, safety net', ico: '📊', href: 'client-cost-allocation.html', k: 'neon cost profit' }
     ] },
