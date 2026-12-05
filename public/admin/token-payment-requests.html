@@ -166,13 +166,14 @@ button:hover{border-color:#52739b}button:disabled{opacity:.45;cursor:not-allowed
       try{
         const response=await fetch('/relay/admin/api'+r.screenshotPath,{headers:{'x-relay-admin-key':keyEl.value},cache:'no-store'});
         if(!response.ok){let m='HTTP '+response.status;try{const j=await response.json();if(j&&j.message)m=j.message}catch(_){}throw new Error(m);}
+        const complete=response.headers.get('X-Screenshot-Complete');
         const blob=await response.blob();
         if(!blob.size||!/^image\//.test(blob.type))throw new Error('The server did not return an image.');
         const url=URL.createObjectURL(blob);shotUrl=url;
         const image=document.createElement('img');image.className='shot';image.alt='Uploaded payment screenshot';image.decoding='async';
         image.title='Open screenshot in a new tab';
         image.onclick=()=>window.open(url,'_blank','noopener');
-        image.onerror=()=>{msg.textContent='The browser could not display this screenshot ('+Math.round(blob.size/1024)+' KB). Use Open / Download below, or Retry.';wrap.textContent='';wrap.appendChild(msg);addLinks(url,blob);};
+        image.onerror=()=>{msg.textContent='Cannot display this screenshot ('+Math.round(blob.size/1024)+' KB, '+blob.type+(complete==='0'?'). The saved file is incomplete/corrupted — it was damaged during upload, so ask the client to send the proof again or reject this request.':'). Try Retry or Download.');wrap.textContent='';wrap.appendChild(msg);addLinks(url,blob);};
         image.onload=()=>{if(msg.parentNode)msg.remove();};
         wrap.textContent='';wrap.appendChild(image);addLinks(url,blob);
       }catch(error){msg.textContent='Could not load the screenshot: '+error.message;wrap.textContent='';wrap.appendChild(msg);addLinks(null,null);}
