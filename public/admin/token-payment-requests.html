@@ -158,36 +158,79 @@ button:hover{border-color:#52739b}button:disabled{opacity:.45;cursor:not-allowed
   // No giant base64 data: URL in the page, so phones do not blank out or crash the tab; failures show a message + retry.
   let shotUrl=null;
   function revokeShot(){if(shotUrl){try{URL.revokeObjectURL(shotUrl)}catch(_){}shotUrl=null;}}
+  function inspectImageBytes(u8){
+    const hex=(arr)=>Array.from(arr).map(x=>x.toString(16).padStart(2,'0')).join(' ');
+    let info='first bytes: '+hex(u8.slice(0,12))+' · last bytes: '+hex(u8.slice(-6));
+    if(u8[0]===0xff&&u8[1]===0xd8){
+      let p=2;
+      while(p+9<u8.length){
+        if(u8[p]!==0xff){p++;continue;}
+        const m=u8[p+1];
+        if(m===0xff){p++;continue;}
+        if(m===0xd8||m===0x01||(m>=0xd0&&m<=0xd7)){p+=2;continue;}
+        if(m===0xda||m===0xd9)break;
+        const len=(u8[p+2]<<8)|u8[p+3];
+        if(m>=0xc0&&m<=0xcf&&m!==0xc4&&m!==0xc8&&m!==0xcc){
+          const kind=m===0xc0?'baseline':m===0xc1?'extended':m===0xc2?'progressive':('SOF'+(m-0xc0));
+          info='JPEG '+((u8[p+7]<<8)|u8[p+8])+'×'+((u8[p+5]<<8)|u8[p+6])+' · '+kind+' · '+u8[p+9]+' components · '+info;
+          break;
+        }
+        p+=2+len;
+      }
+    }
+    return info;
+  }
   function buildScreenshotBox(r){
     const wrap=document.createElement('div');wrap.className='shotwrap';
-    const msg=document.createElement('div');msg.className='shotmsg';wrap.appendChild(msg);
-    const load=async()=>{
-      revokeShot();wrap.textContent='';wrap.appendChild(msg);msg.textContent='Loading screenshot…';
+    const msg=document.createElement('div');msg.className='shotmsg';
+    const diag=document.createElement('div');diag.className='shotmsg';diag.style.cssText='margin-top:8px;font-size:.72rem;word-break:break-all;text-align:left';
+    const links=document.createElement('div');links.className='shotlinks';
+    const holder=document.createElement('div');
+    wrap.append(holder,diag,links);
+    function setLinks(url,type){
+      links.textContent='';
+      const retry=document.createElement('button');retry.type='button';retry.className='quiet';retry.textContent='↻ Retry';retry.onclick=load;links.appendChild(retry);
+      if(url){
+        const open=document.createElement('a');open.href=url;open.target='_blank';open.rel='noopener';open.textContent='Open';
+        const dl=document.createElement('a');dl.href=url;dl.download='payment-proof-'+String(r.requestId).slice(-12)+(type==='image/png'?'.png':type==='image/webp'?'.webp':'.jpg');dl.textContent='Download';
+        links.append(open,dl);
+      }
+    }
+    async function canvasFallback(blob){
+      // Second way to show it: decode with createImageBitmap and paint on a canvas (works when <img> refuses a blob URL).
+      const bmp=await createImageBitmap(blob);
+      const scale=Math.min(1,1600/Math.max(bmp.width,bmp.height));
+      const cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(bmp.width*scale));cv.height=Math.max(1,Math.round(bmp.height*scale));
+      cv.getContext('2d').drawImage(bmp,0,0,cv.width,cv.height);try{bmp.close()}catch(_){}
+      cv.className='shot';holder.textContent='';holder.appendChild(cv);
+    }
+    async function load(){
+      revokeShot();holder.textContent='';holder.appendChild(msg);msg.textContent='Loading screenshot…';diag.textContent='';setLinks(null);
+      let u8=null,blob=null;
       try{
         const response=await fetch('/relay/admin/api'+r.screenshotPath,{headers:{'x-relay-admin-key':keyEl.value},cache:'no-store'});
         if(!response.ok){let m='HTTP '+response.status;try{const j=await response.json();if(j&&j.message)m=j.message}catch(_){}throw new Error(m);}
         const complete=response.headers.get('X-Screenshot-Complete');
-        const blob=await response.blob();
-        if(!blob.size||!/^image\//.test(blob.type))throw new Error('The server did not return an image.');
-        const url=URL.createObjectURL(blob);shotUrl=url;
-        const image=document.createElement('img');image.className='shot';image.alt='Uploaded payment screenshot';image.decoding='async';
-        image.title='Open screenshot in a new tab';
+        const serverType=(response.headers.get('Content-Type')||'').split(';')[0].trim();
+        const buf=await response.arrayBuffer();u8=new Uint8Array(buf);
+        if(!u8.length)throw new Error('The server returned an empty file.');
+        blob=new Blob([u8],{type:/^image\/(png|jpeg|webp)$/.test(serverType)?serverType:'image/jpeg'});
+        diag.textContent=Math.round(u8.length/1024)+' KB · '+blob.type+' · complete='+complete+' · '+inspectImageBytes(u8);
+        const url=URL.createObjectURL(blob);shotUrl=url;setLinks(url,blob.type);
+        const image=document.createElement('img');image.className='shot';image.alt='Uploaded payment screenshot';image.title='Open screenshot in a new tab';
         image.onclick=()=>window.open(url,'_blank','noopener');
-        image.onerror=()=>{msg.textContent='Cannot display this screenshot ('+Math.round(blob.size/1024)+' KB, '+blob.type+(complete==='0'?'). The saved file is incomplete/corrupted — it was damaged during upload, so ask the client to send the proof again or reject this request.':'). Try Retry or Download.');wrap.textContent='';wrap.appendChild(msg);addLinks(url,blob);};
-        image.onload=()=>{if(msg.parentNode)msg.remove();};
-        wrap.textContent='';wrap.appendChild(image);addLinks(url,blob);
-      }catch(error){msg.textContent='Could not load the screenshot: '+error.message;wrap.textContent='';wrap.appendChild(msg);addLinks(null,null);}
-    };
-    function addLinks(url,blob){
-      const old=wrap.querySelector('.shotlinks');if(old)old.remove();
-      const links=document.createElement('div');links.className='shotlinks';
-      const retry=document.createElement('button');retry.type='button';retry.className='quiet';retry.textContent='↻ Retry';retry.onclick=load;links.appendChild(retry);
-      if(url){
-        const open=document.createElement('a');open.href=url;open.target='_blank';open.rel='noopener';open.textContent='Open';open.className='quiet';
-        const dl=document.createElement('a');dl.href=url;dl.download='payment-proof-'+String(r.requestId).slice(-12)+(blob&&blob.type==='image/png'?'.png':blob&&blob.type==='image/webp'?'.webp':'.jpg');dl.textContent='Download';dl.className='quiet';
-        links.append(open,dl);
-      }
-      wrap.appendChild(links);
+        let settled=false;
+        const fail=async()=>{
+          if(settled)return;settled=true;
+          try{await canvasFallback(blob);}
+          catch(err){holder.textContent='';holder.appendChild(msg);msg.textContent='This browser cannot decode the screenshot ('+(err&&err.message?err.message:'decode failed')+'). Send the diagnostic line below to the developer, or use Download.';}
+        };
+        image.onerror=fail;
+        image.onload=()=>{settled=true;};
+        holder.textContent='';holder.appendChild(image);image.src=url;
+        // Some WebViews neither load nor error: if no size after 4 s, use the canvas fallback.
+        setTimeout(()=>{if(!settled&&(!image.complete||image.naturalWidth===0))fail();},4000);
+      }catch(error){holder.textContent='';holder.appendChild(msg);msg.textContent='Could not load the screenshot: '+error.message;if(u8)diag.textContent=inspectImageBytes(u8);}
     }
     load();
     return wrap;
