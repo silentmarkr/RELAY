@@ -17368,6 +17368,100 @@ app.post('/relay/backup-checkin', requireApiKey, rateLimit('backup-checkin', 20,
             : 'Successful ang backup check-in.'
     });
 });
+// AYOS: dating, kapag nag-check in ang device BAGO pa na-deploy ang baseline, "walang baseline" ang naka-record at
+// hindi na ito nagbabago hanggang sa susunod na check-in (pagbukas ng app / bawat 24 oras). Ngayon, nire-re-evaluate
+// ng Relay mismo ang mga ganoong record kapag may baseline na — hindi na kailangang i-restart ang app ng client.
+const NATIVE_EXEMPT_FOR_DIGEST = NATIVE_RUNTIME_EXEMPT_FILES;
+function integrityManifestDigest(files, isNative) {
+    const h = crypto.createHash('sha256');
+    for (const k of Object.keys(files || {}).sort()) {
+        if (isNative && NATIVE_EXEMPT_FOR_DIGEST.has(k)) continue;
+        h.update(k + '\0' + files[k] + '\n');
+    }
+    return h.digest('hex');
+}
+function integrityDiffManifest(baselineFiles, files, isNative) {
+    const m = [], d = [], a = [];
+    for (const [relPath, baseHash] of Object.entries(baselineFiles || {})) {
+        if (isNative && NATIVE_RUNTIME_EXEMPT_FILES.has(relPath)) continue;
+        const clientHash = files[relPath];
+        if (clientHash === undefined) d.push(relPath);
+        else if (clientHash !== baseHash) m.push(relPath);
+    }
+    for (const relPath of Object.keys(files)) {
+        if (isNative && NATIVE_RUNTIME_EXEMPT_FILES.has(relPath)) continue;
+        if (!(relPath in (baselineFiles || {}))) a.push(relPath);
+    }
+    m.sort(); d.sort(); a.sort();
+    return { modified: m, deleted: d, added: a, total: m.length + d.length + a.length };
+}
+const lastIntegrityManifests = new Map(); // installationId -> { version, isNative, files } (memory lang, hindi ipe-persist)
+function reevaluateNoBaselineIntegrity() {
+    try {
+        let nativeMap = null;
+        for (const [installationId, rec] of Object.entries(integrityStatus)) {
+            if (!rec || rec.hasBaseline !== false || !rec.baselineVersion) continue;
+            const version = rec.baselineVersion;
+            const releaseBaseline = releaseBaselines.get(version) || null;
+            if (!nativeMap) nativeMap = loadNativeBaselines();
+            const isNative = rec.runtime === 'native';
+            const nativeBaseline = isNative ? (nativeMap.get(version) || null) : null;
+            if (!releaseBaseline && !nativeBaseline) continue;
+            let result = null;
+            const cached = lastIntegrityManifests.get(installationId);
+            if (cached && cached.version === version) {
+                const cands = [];
+                if (releaseBaseline) cands.push(integrityDiffManifest(releaseBaseline.files, cached.files, cached.isNative));
+                if (nativeBaseline) cands.push(integrityDiffManifest(nativeBaseline.files, cached.files, cached.isNative));
+                cands.sort((x, y) => x.total - y.total);
+                result = cands[0];
+            } else if (rec.manifestDigest) {
+                // Walang buong manifest sa memory (hal. na-redeploy ang Relay) — digest lang ang maikukumpara.
+                // Kapag eksaktong tugma, malinis; kapag hindi, hintayin ang susunod na check-in para sa buong diff.
+                const match = (releaseBaseline && integrityManifestDigest(releaseBaseline.files, isNative) === rec.manifestDigest)
+                    || (nativeBaseline && integrityManifestDigest(nativeBaseline.files, isNative) === rec.manifestDigest);
+                if (match) result = { modified: [], deleted: [], added: [], total: 0 };
+            }
+            if (!result) continue;
+            const flagged = result.total > 0;
+            integrityStatus[installationId] = {
+                ...rec,
+                checkedAt: Date.now(),
+                hasBaseline: true,
+                runtime: isNative ? 'native' : 'standard',
+                flagged,
+                modified: result.modified, deleted: result.deleted, added: result.added,
+                modifiedCount: result.modified.length, deletedCount: result.deleted.length, addedCount: result.added.length,
+                clearedAt: flagged ? (rec.clearedAt || null) : null,
+                clearedNote: flagged ? (rec.clearedNote || null) : null
+            };
+            maybePersistIntegrityStatus(installationId, integrityStatus[installationId]);
+            if (flagged) logActivity(installationId, 'integrity_alert', { baselineVersion: version, modifiedCount: result.modified.length, deletedCount: result.deleted.length, addedCount: result.added.length });
+        }
+    } catch (e) {
+        console.warn('[integrity] re-evaluate failed:', e.message);
+    }
+}
+// Tumatakbo lang ang re-check hangga't may device na "walang baseline". Kapag wala nang ganoon, titigil ito;
+// magsisimula ulit ito kapag may bagong device na na-record na walang baseline.
+let integrityRecheckTimer = null;
+function countNoBaselineIntegrity() {
+    return Object.values(integrityStatus).filter(r => r && r.hasBaseline === false).length;
+}
+function ensureIntegrityRecheckLoop() {
+    if (integrityRecheckTimer) return;
+    integrityRecheckTimer = setInterval(() => {
+        reevaluateNoBaselineIntegrity();
+        if (countNoBaselineIntegrity() === 0) {
+            clearInterval(integrityRecheckTimer);
+            integrityRecheckTimer = null;
+        }
+    }, 60 * 1000);
+    integrityRecheckTimer.unref();
+}
+// Pagkatapos ma-load ang naka-save na status, simulan lang kung may natirang walang baseline.
+setTimeout(() => { if (countNoBaselineIntegrity() > 0) ensureIntegrityRecheckLoop(); }, 30 * 1000).unref();
+
 app.post('/relay/integrity-checkin', requireApiKey, requireAllowedDevice, rateLimit('integrity-checkin', 300, 60 * 60 * 1000, (req) => req.body?.installationId), (req, res) => {
     const { installationId, version, files, watcherActive } = req.body || {};
     const isNativeRuntime = String((req.body || {}).runtime || '') === 'native';
@@ -17380,6 +17474,8 @@ app.post('/relay/integrity-checkin', requireApiKey, requireAllowedDevice, rateLi
     }
     recordDeviceSeen(installationId, {});
     const baselineVersion = String(version || '').trim() || null;
+    const manifestDigest = integrityManifestDigest(files, isNativeRuntime);
+    lastIntegrityManifests.set(installationId, { version: baselineVersion, isNative: isNativeRuntime, files });
     const releaseBaseline = baselineVersion ? releaseBaselines.get(baselineVersion) : null;
     // The Android app runs the files bundled in its APK (not the obfuscated release), so it has its own baseline
     // in native-baselines/<version>.json. A native device is checked against whichever baseline fits it best:
@@ -17390,6 +17486,8 @@ app.post('/relay/integrity-checkin', requireApiKey, requireAllowedDevice, rateLi
             checkedAt: Date.now(),
             baselineVersion,
             hasBaseline: false,
+            runtime: isNativeRuntime ? 'native' : 'standard',
+            manifestDigest,
             flagged: false,
             modified: [],
             deleted: [],
@@ -17402,6 +17500,7 @@ app.post('/relay/integrity-checkin', requireApiKey, requireAllowedDevice, rateLi
             clearedNote: integrityStatus[installationId] ? integrityStatus[installationId].clearedNote || null : null
         };
         maybePersistIntegrityStatus(installationId, integrityStatus[installationId]);
+        ensureIntegrityRecheckLoop();
         return res.json({ success: true, hasBaseline: false, flagged: false, message: `Walang naka-imbak na baseline para sa version "${baselineVersion}" — hindi muna ito na-compare.` });
     }
     function diffAgainst(baselineFiles) {
@@ -17435,6 +17534,7 @@ app.post('/relay/integrity-checkin', requireApiKey, requireAllowedDevice, rateLi
         baselineVersion,
         hasBaseline: true,
         runtime: isNativeRuntime ? 'native' : 'standard',
+        manifestDigest,
         flagged,
         modified,
         deleted,
