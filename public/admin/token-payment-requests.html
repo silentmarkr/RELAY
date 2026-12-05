@@ -96,6 +96,10 @@ pre.ocr{white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:aut
     <div class="cardhead"><div><h2>Manual QR submissions</h2><div class="small">Incoming Omni Token purchase proofs. Approve credits the exact amount to the client's wallet in one database transaction.</div></div><div class="toolbar filters" id="filters">
       <button type="button" data-status="pending" class="active">Pending</button><button type="button" data-status="issued">Issued</button><button type="button" data-status="rejected">Rejected</button><button type="button" data-status="all">All</button>
     </div></div>
+    <div id="bulkBar" class="toolbar" style="display:none;align-items:center;gap:12px;margin:0 0 10px;flex-wrap:wrap">
+      <label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer"><input type="checkbox" id="selectAll" style="width:18px;height:18px"> Select all</label>
+      <button id="deleteSelected" class="danger" type="button" disabled>Delete selected (0)</button>
+    </div>
     <div id="requestList" class="request-list"><div class="loading">Connect to RELAY to load requests…</div></div>
   </section>
 </main>
@@ -136,16 +140,31 @@ pre.ocr{white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:aut
     $('keyStatus').textContent='Active mode: '+String(data.mode||'unknown').toUpperCase()+' · API key '+(data.hasSecretKey?'configured':'missing')+' · webhook '+(data.hasWebhookSecret?'configured':'missing');
   }
   let listIds=[];
+  const selected=new Set();
+  function updateBulk(){
+    const n=selected.size;
+    $('bulkBar').style.display=listIds.length?'flex':'none';
+    $('deleteSelected').textContent='Delete selected ('+n+')';
+    $('deleteSelected').disabled=n===0;
+    $('selectAll').checked=listIds.length>0&&n===listIds.length;
+    $('selectAll').indeterminate=n>0&&n<listIds.length;
+    document.querySelectorAll('#requestList .selbox').forEach(cb=>{cb.checked=selected.has(cb.dataset.id);});
+  }
   function renderRequests(rows){
     listIds=rows.map(r=>r.request_id);
+    selected.clear();
     const list=$('requestList');
     list.textContent='';
-    if(!rows.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='No requests in this view.';list.appendChild(empty);return;}
+    if(!rows.length){updateBulk();const empty=document.createElement('div');empty.className='empty';empty.textContent='No requests in this view.';list.appendChild(empty);return;}
     rows.forEach(row=>{
       const item=document.createElement('article');item.className='request';
       const main=document.createElement('div');
       const title=document.createElement('div');title.className='req-title';title.textContent=(Number(row.tokens).toLocaleString()||row.tokens)+' Omni Tokens · ₱'+Number(row.amount_php).toLocaleString('en-PH');
       const meta=document.createElement('div');meta.className='req-meta';meta.textContent=(row.package_name||'Token top-up')+' · '+fmtDate(row.created_at);
+      const cb=document.createElement('input');cb.type='checkbox';cb.className='selbox';cb.dataset.id=row.request_id;cb.setAttribute('aria-label','Select request');
+      cb.style.cssText='width:18px;height:18px;margin:0 9px 0 0;vertical-align:middle;cursor:pointer';
+      cb.addEventListener('change',()=>{if(cb.checked)selected.add(row.request_id);else selected.delete(row.request_id);updateBulk();});
+      title.prepend(cb);
       main.append(title,meta);
       const client=document.createElement('div');client.className='middle';
       const clientId=document.createElement('div');clientId.className='req-title';clientId.textContent='Client '+String(row.installation_id||'').slice(0,12)+'…';
@@ -155,7 +174,19 @@ pre.ocr{white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:aut
       const view=document.createElement('button');view.type='button';view.className='primary';view.textContent='Review';view.onclick=()=>openRequest(row.request_id);
       item.append(main,client,badge,view);list.appendChild(item);
     });
+    updateBulk();
   }
+  $('selectAll').addEventListener('change',()=>{
+    if($('selectAll').checked)listIds.forEach(id=>selected.add(id));else selected.clear();
+    updateBulk();
+  });
+  $('deleteSelected').addEventListener('click',async()=>{
+    const ids=[...selected];if(!ids.length)return;
+    if(!window.confirm('Permanently delete '+ids.length+' request'+(ids.length>1?'s':'')+'? This cannot be undone.'))return;
+    $('deleteSelected').disabled=true;
+    try{const result=await api('/token-payment-requests/delete',{ids});say('Deleted '+result.deleted+' request'+(result.deleted===1?'':'s')+'.');await loadRequests();}
+    catch(error){say(error.message,true);updateBulk();}
+  });
   function renderSummary(sm){
     const bar=$('summaryBar');if(!bar)return;
     if(!sm){bar.textContent='';return;}

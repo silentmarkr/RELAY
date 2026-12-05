@@ -20189,6 +20189,22 @@ app.post('/relay/admin/api/token-payment-requests/:id/reopen', requireAdminKey, 
     }
 });
 
+// Permanent delete of one or many requests (admin inbox clean-up). The screenshot goes with the row; issued tokens already in a wallet are NOT touched.
+app.post('/relay/admin/api/token-payment-requests/delete', requireAdminKey, rateLimit('token-payment-request-delete', 60, 60 * 60 * 1000), async (req, res) => {
+    if (!pgPool) return res.status(503).json({ success: false, message: 'The token payment inbox database is not available.' });
+    const raw = Array.isArray(req.body && req.body.ids) ? req.body.ids : [];
+    const ids = [...new Set(raw.filter((x) => typeof x === 'string').map((x) => x.trim()).filter((x) => /^TREQ-[A-Za-z0-9_-]{1,160}$/.test(x)))];
+    if (!ids.length) return res.status(400).json({ success: false, message: 'Select at least one request to delete.' });
+    if (ids.length > 200) return res.status(400).json({ success: false, message: 'You can delete up to 200 requests at a time.' });
+    try {
+        const result = await queryWithRetry(pgPool, 'DELETE FROM token_payment_requests WHERE request_id = ANY($1::text[]) RETURNING request_id', [ids]);
+        console.log(`🗑️ Token payment requests deleted by admin: ${result.rows.length}`);
+        res.json({ success: true, deleted: result.rows.length, requested: ids.length });
+    } catch (err) {
+        res.status(503).json({ success: false, message: `Could not delete the payment requests: ${err.message}` });
+    }
+});
+
 app.get('/relay/public/support-qr', rateLimit('public-support-qr-list', 60, 60 * 60 * 1000), async (req, res) => {
     try {
         res.set('Cache-Control', 'no-store');
