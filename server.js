@@ -19627,6 +19627,14 @@ function resolveManualTokenOrder(body) {
     }
     return null;
 }
+// Is the image body complete? JPEG: the last end-of-image marker must sit in the second half of the file (some phones, e.g. MIUI
+// long screenshots, append extra metadata AFTER it, so the marker is not always in the last bytes). PNG: IEND chunk. WEBP: RIFF size.
+function paymentScreenshotLooksComplete(bytes, mime) {
+    if (mime === 'image/jpeg') { const i = bytes.lastIndexOf(Buffer.from([0xff, 0xd9])); return i > bytes.length / 2; }
+    if (mime === 'image/png') return bytes.subarray(Math.max(0, bytes.length - 64)).includes(Buffer.from('IEND', 'ascii'));
+    if (mime === 'image/webp') return Math.abs(bytes.readUInt32LE(4) + 8 - bytes.length) <= 1;
+    return false;
+}
 function validateManualPaymentScreenshot(raw) {
     const match = typeof raw === 'string'
         ? /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(raw.trim())
@@ -19643,11 +19651,7 @@ function validateManualPaymentScreenshot(raw) {
         return { ok: false, message: 'The screenshot file contents do not match its image type.' };
     }
     // Structure check: a truncated/corrupt upload (right first bytes, broken body) shows as a broken image in the admin inbox.
-    const tail = bytes.subarray(Math.max(0, bytes.length - 64));
-    let complete = true;
-    if (isJpg) complete = tail.includes(Buffer.from([0xff, 0xd9]));
-    else if (isPng) complete = tail.includes(Buffer.from('IEND', 'ascii'));
-    else if (isWebp) complete = Math.abs(bytes.readUInt32LE(4) + 8 - bytes.length) <= 1;
+    const complete = paymentScreenshotLooksComplete(bytes, mime);
     if (!complete) return { ok: false, message: 'The screenshot upload is incomplete or corrupted. Please select it again.' };
     return { ok: true, mime, bytes };
 }
@@ -19812,12 +19816,7 @@ app.get('/relay/admin/api/token-payment-requests/:id/screenshot', requireAdminKe
             'Content-Length': String(imageBytes.length),
             'Cache-Control': 'no-store',
             'X-Content-Type-Options': 'nosniff',
-            'X-Screenshot-Complete': (function () {
-                const t = imageBytes.subarray(Math.max(0, imageBytes.length - 64));
-                if (mime === 'image/jpeg') return t.includes(Buffer.from([0xff, 0xd9])) ? '1' : '0';
-                if (mime === 'image/png') return t.includes(Buffer.from('IEND', 'ascii')) ? '1' : '0';
-                return Math.abs(imageBytes.readUInt32LE(4) + 8 - imageBytes.length) <= 1 ? '1' : '0';
-            })(),
+            'X-Screenshot-Complete': paymentScreenshotLooksComplete(imageBytes, mime) ? '1' : '0',
             'Access-Control-Expose-Headers': 'X-Screenshot-Complete',
             'Content-Security-Policy': "default-src 'none'; sandbox"
         });
