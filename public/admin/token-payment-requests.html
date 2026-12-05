@@ -58,6 +58,16 @@ button:hover{border-color:#52739b}button:disabled{opacity:.45;cursor:not-allowed
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .loading{color:var(--muted);padding:22px;text-align:center}
 @media(max-width:720px){main{padding:17px 12px 74px}.grid{grid-template-columns:1fr}.request{grid-template-columns:minmax(0,1fr) auto}.request .middle{grid-column:1}.request button{grid-column:2;grid-row:1 / span 2}.details{grid-template-columns:1fr}.card{padding:14px}}
+
+.chk{display:flex;gap:8px;align-items:flex-start;border-radius:12px;padding:9px 12px;margin:6px 0;font-size:.9rem;border:1px solid #2a3c56}
+.chk.ok{border-color:#1f6b46;background:rgba(40,200,120,.08)}.chk.warn{border-color:#8a6a1c;background:rgba(255,190,60,.12)}.chk.unknown{opacity:.85}
+.chk b{white-space:nowrap}.panel{margin:12px 0;padding:10px 12px;border:1px solid #2a3c56;border-radius:12px;font-size:.88rem;color:var(--muted)}
+.panel h3{margin:0 0 6px;font-size:.78rem;letter-spacing:.08em;text-transform:uppercase;color:#7fb4ff}
+.warnflag{display:inline-block;margin-left:6px;padding:2px 8px;border-radius:999px;background:rgba(255,190,60,.18);color:#ffcf6b;font-size:.75rem;font-weight:700}
+.confirmrow{display:flex;gap:10px;align-items:flex-start;margin:12px 0 4px;font-size:.92rem}.confirmrow input{margin-top:4px;width:20px;height:20px;flex:none}
+select.reason{width:100%;margin:6px 0;padding:10px;border-radius:10px;background:#0a111d;color:inherit;border:1px solid #2a3c56}
+.navrow{display:flex;gap:8px;justify-content:space-between;margin-top:10px}
+pre.ocr{white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;margin:6px 0 0;font-size:.78rem}
 </style>
 </head>
 <body>
@@ -81,6 +91,7 @@ button:hover{border-color:#52739b}button:disabled{opacity:.45;cursor:not-allowed
 
   <div id="notice" class="notice" role="status"></div>
 
+  <div id="summaryBar" class="small" style="margin:6px 2px"></div>
   <section class="card">
     <div class="cardhead"><div><h2>Manual QR submissions</h2><div class="small">Incoming Omni Token purchase proofs. Approve credits the exact amount to the client's wallet in one database transaction.</div></div><div class="toolbar filters" id="filters">
       <button type="button" data-status="pending" class="active">Pending</button><button type="button" data-status="issued">Issued</button><button type="button" data-status="rejected">Rejected</button><button type="button" data-status="all">All</button>
@@ -124,7 +135,9 @@ button:hover{border-color:#52739b}button:disabled{opacity:.45;cursor:not-allowed
     $('paymongoToggle').className=data.paymongoEnabled?'danger':'primary';
     $('keyStatus').textContent='Active mode: '+String(data.mode||'unknown').toUpperCase()+' · API key '+(data.hasSecretKey?'configured':'missing')+' · webhook '+(data.hasWebhookSecret?'configured':'missing');
   }
+  let listIds=[];
   function renderRequests(rows){
+    listIds=rows.map(r=>r.request_id);
     const list=$('requestList');
     list.textContent='';
     if(!rows.length){const empty=document.createElement('div');empty.className='empty';empty.textContent='No requests in this view.';list.appendChild(empty);return;}
@@ -138,20 +151,42 @@ button:hover{border-color:#52739b}button:disabled{opacity:.45;cursor:not-allowed
       const clientId=document.createElement('div');clientId.className='req-title';clientId.textContent='Client '+String(row.installation_id||'').slice(0,12)+'…';
       const ref=document.createElement('div');ref.className='req-meta';ref.textContent='Ref: '+(row.reference_number||'not provided')+' · '+(row.payment_channel||row.qr_label||'QR');
       client.append(clientId,ref);
-      const badge=document.createElement('div');badge.innerHTML=statusPill(row.status);
+      const badge=document.createElement('div');badge.innerHTML=statusPill(row.status)+(row.status==='pending'&&row.check_warnings>0?'<span class="warnflag">⚠ '+row.check_warnings+' to check</span>':'');
       const view=document.createElement('button');view.type='button';view.className='primary';view.textContent='Review';view.onclick=()=>openRequest(row.request_id);
       item.append(main,client,badge,view);list.appendChild(item);
     });
   }
+  function renderSummary(sm){
+    const bar=$('summaryBar');if(!bar)return;
+    if(!sm){bar.textContent='';return;}
+    const peso=n=>'₱'+Number(n||0).toLocaleString('en-PH');
+    bar.textContent='Waiting: '+sm.pending+' ('+peso(sm.pendingPHP)+')  ·  Issued today: '+sm.issuedToday+' ('+peso(sm.issuedTodayPHP)+', '+Number(sm.issuedTodayTokens||0).toLocaleString()+' tokens)';
+  }
   async function loadRequests(){
     $('requestList').innerHTML='<div class="loading">Loading payment requests…</div>';
-    try{const data=await api('/token-payment-requests?status='+encodeURIComponent(activeStatus)+'&limit=200');renderRequests(data.requests||[]);}
+    try{const data=await api('/token-payment-requests?status='+encodeURIComponent(activeStatus)+'&limit=200');renderRequests(data.requests||[]);renderSummary(data.summary);}
     catch(error){$('requestList').innerHTML='<div class="empty">Could not load the inbox. Check the RELAY admin key and try again.</div>';say(error.message,true);}
   }
-  function detailCard(label,value){
+  // Copy to clipboard (so the developer can paste the reference / amount into the wallet or bank search box). Falls back to execCommand.
+  function copyText(text,btn){
+    const old=btn.textContent;
+    const done=()=>{btn.textContent='Copied';setTimeout(()=>{btn.textContent=old},1300);};
+    function fallback(){
+      const ta=document.createElement('textarea');ta.value=text;ta.style.cssText='position:fixed;opacity:0;top:0;left:0';document.body.appendChild(ta);ta.select();
+      let ok=false;try{ok=document.execCommand('copy');}catch(_){}
+      ta.remove();if(ok)done();else{btn.textContent='Copy failed';setTimeout(()=>{btn.textContent=old},1300);}
+    }
+    try{if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(done,fallback);return;}}catch(_){}
+    fallback();
+  }
+  function detailCard(label,value,copyValue){
     const box=document.createElement('div');box.className='detail';
     const title=document.createElement('label');title.textContent=label;
     const content=document.createElement('div');content.textContent=value==null||value===''?'—':String(value);
+    if(copyValue!=null&&copyValue!==''){
+      const btn=document.createElement('button');btn.type='button';btn.className='quiet';btn.textContent='Copy';btn.style.cssText='margin-left:8px;padding:2px 9px;font-size:.72rem';
+      btn.onclick=()=>copyText(String(copyValue),btn);content.appendChild(btn);
+    }
     box.append(title,content);return box;
   }
   // The screenshot is fetched as a binary Blob (with the admin key header) and shown through a short blob: URL.
@@ -245,34 +280,102 @@ button:hover{border-color:#52739b}button:disabled{opacity:.45;cursor:not-allowed
       [
         ['Status',r.status],['Request ID',r.requestId],['Purchase ID',r.purchaseId],
         ['Client installation ID',r.installationId],['Purchased item',r.packageName],
-        ['Token amount',Number(r.tokens).toLocaleString()],['Payment amount','₱'+Number(r.amountPHP).toLocaleString('en-PH')],
-        ['Selected QR',r.qrLabel],['Reference number',r.referenceNumber],['Payer name',r.payerName],
+        ['Token amount',Number(r.tokens).toLocaleString()],['Payment amount','₱'+Number(r.amountPHP).toLocaleString('en-PH'),String(r.amountPHP)],
+        ['Selected QR',r.qrLabel],['Reference number',r.referenceNumber,r.referenceNumber],['Payer name',r.payerName],
         ['Payment channel',r.paymentChannel],['Submitted',fmtDate(r.createdAt)],
         ['Client note',r.clientNote],['Review note',r.reviewNote]
-      ].forEach(pair=>grid.appendChild(detailCard(pair[0],pair[1])));
+      ].forEach(pair=>grid.appendChild(detailCard(pair[0],pair[1],pair[2])));
       content.appendChild(grid);
       content.appendChild(buildScreenshotBox(r));
-      const note=document.createElement('label');note.className='field';note.textContent='Developer review note (optional)';
+      // Advisory checks from the app's receipt text scan: they never approve anything, they only point at what to verify first.
+      if(r.status==='pending'){
+        const checks=document.createElement('div');checks.className='panel';
+        const ct=document.createElement('h3');ct.textContent='Auto-check (advisory only)';checks.appendChild(ct);
+        (r.checks||[]).forEach(c=>{const row=document.createElement('div');row.className='chk '+c.state;
+          const mark=document.createElement('b');mark.textContent=(c.state==='ok'?'✓ ':c.state==='warn'?'⚠ ':'• ')+c.label;
+          const text=document.createElement('span');text.textContent=c.detail;row.append(mark,text);checks.appendChild(row);});
+        const hint=document.createElement('div');hint.textContent='These come from text the app read on the client\'s phone. They can be wrong or missing. Always confirm the money in your own wallet/bank.';checks.appendChild(hint);
+        content.appendChild(checks);
+      }
+      const hist=r.clientHistory||{};
+      const info=document.createElement('div');info.className='panel';
+      const ih=document.createElement('h3');ih.textContent='Client history';info.appendChild(ih);
+      const line=document.createElement('div');
+      line.textContent=(hist.total||0)+' request(s): '+(hist.issued||0)+' issued · '+(hist.rejected||0)+' rejected · '+(hist.pending||0)+' pending'+(hist.firstAt?' · first seen '+fmtDate(hist.firstAt):'');
+      info.appendChild(line);
+      if((r.relatedByReference||[]).length){
+        const rel=document.createElement('div');rel.className='chk warn';
+        const rm=document.createElement('b');rm.textContent='⚠ Same reference number';
+        const rt=document.createElement('span');rt.textContent=r.relatedByReference.map(x=>x.status.toUpperCase()+' ('+(x.sameClient?'same client':'other client')+', '+fmtDate(x.createdAt)+')').join(' · ');
+        rel.append(rm,rt);info.appendChild(rel);
+      }
+      if((r.relatedByOcr||[]).length){
+        const ro=document.createElement('div');ro.className='chk warn';
+        const rb=document.createElement('b');rb.textContent='⚠ Receipt text contains another request\'s reference';
+        const rs=document.createElement('span');rs.textContent=r.relatedByOcr.map(x=>x.status.toUpperCase()+' ('+(x.sameClient?'same client':'other client')+', '+fmtDate(x.createdAt)+')').join(' · ')+' — this receipt may already have been used.';
+        ro.append(rb,rs);info.appendChild(ro);
+      }
+      if(r.ocrText){
+        const det=document.createElement('details');const sm=document.createElement('summary');sm.textContent='Text the app read from the receipt';det.appendChild(sm);
+        const pre=document.createElement('pre');pre.className='ocr';pre.textContent=r.ocrText;det.appendChild(pre);info.appendChild(det);
+      }
+      content.appendChild(info);
+      const note=document.createElement('label');note.className='field';note.textContent='Developer review note (optional, internal — the client never sees it)';
       const textarea=document.createElement('textarea');textarea.id='reviewNote';textarea.rows=2;textarea.maxLength=1000;textarea.placeholder='Internal note for this request';note.appendChild(textarea);content.appendChild(note);
       const actions=document.createElement('div');actions.className='actions';
+      let walletBox=null,reasonSel=null;
       if(r.status==='pending'){
-        const approve=document.createElement('button');approve.className='primary';approve.type='button';approve.textContent='✓ Verify & issue '+Number(r.tokens).toLocaleString()+' tokens';
+        const confirmRow=document.createElement('label');confirmRow.className='confirmrow';
+        walletBox=document.createElement('input');walletBox.type='checkbox';walletBox.id='walletConfirmed';
+        const ctext=document.createElement('span');ctext.textContent='I checked my own wallet/bank and the ₱'+Number(r.amountPHP).toLocaleString('en-PH')+' payment (ref '+(r.referenceNumber||'none')+') really arrived.';
+        confirmRow.append(walletBox,ctext);content.appendChild(confirmRow);
+        const rl=document.createElement('label');rl.className='field';rl.textContent='If rejecting, the client will see this reason in the app';
+        reasonSel=document.createElement('select');reasonSel.className='reason';reasonSel.id='rejectReason';
+        const labels={wrong_amount:'Wrong amount',unreadable:'Screenshot not readable',wrong_recipient:'Paid to the wrong QR / account',duplicate:'Proof already used',not_received:'Payment not found in my account',other:'Other / could not verify'};
+        (data.rejectReasons||Object.keys(labels)).forEach(k=>{const o=document.createElement('option');o.value=k;o.textContent=labels[k]||k;reasonSel.appendChild(o);});
+        rl.appendChild(reasonSel);
+        if(r.suggestedRejectReason&&labels[r.suggestedRejectReason]){
+          reasonSel.value=r.suggestedRejectReason;
+          const sh=document.createElement('div');sh.className='small';sh.textContent='Pre-selected from the auto-check: '+labels[r.suggestedRejectReason]+'. You can change it.';rl.appendChild(sh);
+        }
+        content.appendChild(rl);
+        const approve=document.createElement('button');approve.className='primary';approve.type='button';approve.disabled=true;approve.textContent='✓ Verify & issue '+Number(r.tokens).toLocaleString()+' tokens';
+        walletBox.addEventListener('change',()=>{approve.disabled=!walletBox.checked;});
         approve.onclick=async()=>{
-          if(!window.confirm('Only continue if your payment account really received ₱'+Number(r.amountPHP).toLocaleString('en-PH')+' (reference: '+(r.referenceNumber||'none')+'). This will immediately add '+Number(r.tokens).toLocaleString()+' tokens to this client wallet.'))return;
+          if(!walletBox.checked)return;
+          if(!window.confirm('This immediately adds '+Number(r.tokens).toLocaleString()+' tokens to this client. Continue?'))return;
           approve.disabled=true;
-          try{const result=await api('/token-payment-requests/'+encodeURIComponent(id)+'/approve',{reviewNote:$('reviewNote').value});say(result.alreadyIssued?'Tokens were already issued.':'Verified payment and issued '+Number(result.tokens).toLocaleString()+' tokens.');closeRequest();await loadRequests();}
-          catch(error){say(error.message,true);approve.disabled=false;}
+          try{const result=await api('/token-payment-requests/'+encodeURIComponent(id)+'/approve',{reviewNote:$('reviewNote').value,walletConfirmed:true});say(result.alreadyIssued?'Tokens were already issued.':'Verified payment and issued '+Number(result.tokens).toLocaleString()+' tokens.');closeRequest();await loadRequests();}
+          catch(error){say(error.message,true);approve.disabled=!walletBox.checked;}
         };
         const reject=document.createElement('button');reject.className='danger';reject.type='button';reject.textContent='Reject request';
         reject.onclick=async()=>{
-          if(!window.confirm('Reject this payment request? No tokens will be added.'))return;
+          if(!window.confirm('Reject this payment request? No tokens will be added. The client will see: '+reasonSel.options[reasonSel.selectedIndex].textContent))return;
           reject.disabled=true;
-          try{await api('/token-payment-requests/'+encodeURIComponent(id)+'/reject',{reviewNote:$('reviewNote').value});say('Request rejected. No tokens were issued.');closeRequest();await loadRequests();}
+          try{await api('/token-payment-requests/'+encodeURIComponent(id)+'/reject',{reviewNote:$('reviewNote').value,reason:reasonSel.value});say('Request rejected. No tokens were issued.');closeRequest();await loadRequests();}
           catch(error){say(error.message,true);reject.disabled=false;}
         };
         actions.append(approve,reject);
       }
+      if(r.status==='rejected'){
+        const reopen=document.createElement('button');reopen.className='quiet';reopen.type='button';reopen.textContent='↺ Reopen as pending (rejected by mistake)';
+        reopen.onclick=async()=>{
+          if(!window.confirm('Move this request back to Pending? The client will see "Waiting for verification" again.'))return;
+          reopen.disabled=true;
+          try{await api('/token-payment-requests/'+encodeURIComponent(id)+'/reopen',{reviewNote:$('reviewNote').value});say('Request reopened. It is pending again.');closeRequest();await loadRequests();}
+          catch(error){say(error.message,true);reopen.disabled=false;}
+        };
+        actions.appendChild(reopen);
+      }
       content.appendChild(actions);
+      const idx=listIds.indexOf(id);
+      if(idx>=0&&listIds.length>1){
+        const nav=document.createElement('div');nav.className='navrow';
+        const prev=document.createElement('button');prev.type='button';prev.className='quiet';prev.textContent='← Previous';prev.disabled=idx<=0;prev.onclick=()=>openRequest(listIds[idx-1]);
+        const next=document.createElement('button');next.type='button';next.className='quiet';next.textContent='Next →';next.disabled=idx>=listIds.length-1;next.onclick=()=>openRequest(listIds[idx+1]);
+        const pos=document.createElement('span');pos.style.alignSelf='center';pos.textContent=(idx+1)+' / '+listIds.length;
+        nav.append(prev,pos,next);content.appendChild(nav);
+      }
       $('detailContent').className='';$('detailContent').textContent='';$('detailContent').appendChild(content);
     }catch(error){$('detailContent').textContent=error.message;say(error.message,true);}
   }
@@ -303,9 +406,22 @@ button:hover{border-color:#52739b}button:disabled{opacity:.45;cursor:not-allowed
     $('filters').querySelectorAll('button').forEach(b=>b.classList.toggle('active',b===button));
     loadRequests();
   });
+  // Pending badge in the tab title + a notice when a new proof arrives. Polls only while the page is visible and a key is set.
+  let lastPending=null;
+  async function pollPending(){
+    if(document.hidden||!keyEl.value)return;
+    try{
+      const data=await api('/token-payment-requests/pending-count');
+      document.title=(data.pending>0?'('+data.pending+') ':'')+'Token Payment Requests';
+      if(lastPending!==null&&data.pending>lastPending){say('New payment proof received ('+data.pending+' pending).');if(activeStatus==='pending'&&!currentRequest)loadRequests();}
+      lastPending=data.pending;
+    }catch(_){}
+  }
+  setInterval(pollPending,30000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)pollPending();});
   keyEl.addEventListener('keydown',event=>{if(event.key==='Enter')connectAndLoad()});
   try{keyEl.value=sessionStorage.getItem('relayAdminKey')||''}catch(_){}
-  if(keyEl.value)connectAndLoad();
+  if(keyEl.value)connectAndLoad().then(pollPending);
 })();
 </script>
 </body>

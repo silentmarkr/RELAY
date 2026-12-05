@@ -3447,6 +3447,8 @@ async function ensureCloudTokenSchema() {
     await pgPool.query(`CREATE INDEX IF NOT EXISTS idx_token_payment_requests_installation ON token_payment_requests (installation_id, created_at DESC);`);
     // Anti double-credit: the same screenshot (SHA-256) cannot be pending/issued twice. Older rows have NULL and are ignored.
     await pgPool.query(`ALTER TABLE token_payment_requests ADD COLUMN IF NOT EXISTS screenshot_sha256 TEXT;`);
+    await pgPool.query(`ALTER TABLE token_payment_requests ADD COLUMN IF NOT EXISTS ocr_text TEXT;`);
+    await pgPool.query(`ALTER TABLE token_payment_requests ADD COLUMN IF NOT EXISTS reject_reason TEXT;`);
     await pgPool.query(`CREATE UNIQUE INDEX IF NOT EXISTS uq_token_payment_requests_sha_active ON token_payment_requests (screenshot_sha256) WHERE screenshot_sha256 IS NOT NULL AND status IN ('pending', 'issued');`);
     await pgPool.query(`CREATE INDEX IF NOT EXISTS idx_token_payment_requests_reference_norm ON token_payment_requests ((regexp_replace(lower(reference_number), '[^a-z0-9]', '', 'g'))) WHERE reference_number IS NOT NULL;`);
     // AYOS: dating PayMongo lang, kaya walang "provider" column pa dati —
@@ -19627,6 +19629,94 @@ function resolveManualTokenOrder(body) {
     }
     return null;
 }
+// ---- Manual token payment review helpers (advisory checks, reject reasons, client-facing status) ----
+// Reject reasons the developer can pick; the client sees the matching plain message in the app (the internal review note is never sent).
+const PAYMENT_REJECT_REASONS = {
+    wrong_amount: 'The amount in your receipt does not match the Omni Token order. Please pay the exact amount shown and send the new receipt.',
+    unreadable: 'The screenshot could not be read clearly. Please send a clear, complete screenshot of the successful payment.',
+    wrong_recipient: 'The payment was not sent to the QR code / account shown in the app. Please pay using the QR in the app.',
+    duplicate: 'This payment proof was already used for another request.',
+    not_received: 'We could not find this payment in the developer\'s account. If you paid, send the receipt again with the correct reference number.',
+    other: 'The developer could not verify this payment. You may send it again with a clear receipt.'
+};
+// Reasons where the client most likely DID pay, so the app offers "send receipt again" without a new QR payment.
+const PAYMENT_RESEND_REASONS = new Set(['unreadable', 'not_received', 'other']);
+function normalizePaymentRef(value) {
+    // Lowercase, keep letters/digits only, and treat common OCR confusions (O/0, I/l/1) as the same character.
+    return String(value == null ? '' : value).toLowerCase().replace(/[^a-z0-9]/g, '').replace(/o/g, '0').replace(/[il]/g, '1');
+}
+// Advisory only: compares what the app's text scan read from the receipt with the order. It can be wrong (OCR) or empty, so it
+// never approves anything; it just points the developer at what to look at first. Returns [{ key, label, state: ok|warn|unknown, detail }].
+// Lines that talk about a balance, fee or similar are not treated as "the amount paid" (a receipt often shows the wallet balance).
+const PAYMENT_NON_AMOUNT_LINE = /\b(balance|bal|available|avail|remaining|fee|fees|charge|charges|change|cashback|points?|rewards?|limit)\b/i;
+const PAYMENT_MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, sept: 8, oct: 9, nov: 10, dec: 11 };
+function collectPaymentAmounts(line, into) {
+    for (const m of line.matchAll(/(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})\b/g)) into.add(Number(m[1].replace(/,/g, '') + '.' + m[2]));
+    // Plain numbers right after a currency marker: "PHP 500", "₱500", "P500" (a lone "P" must touch the number side, not end a word).
+    for (const m of line.matchAll(/(?:php|₱|\bp)\s*[:\-]?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?/gi)) into.add(Number(m[1].replace(/,/g, '') + (m[2] ? '.' + m[2] : '')));
+}
+// Dates written on the receipt as day numbers (UTC midnight / 86400000). Understands "Dec 5, 2026", "5 December 2026", "2026-12-05"
+// and "12/05/2026" (day/month order is unknown, so a date that can be read both ways returns both readings).
+function extractPaymentReceiptDays(text) {
+    const days = new Set();
+    const add = (y, mo, d) => {
+        if (y < 2020 || y > 2100 || mo < 0 || mo > 11 || d < 1 || d > 31) return;
+        const t = Date.UTC(y, mo, d);
+        if (new Date(t).getUTCMonth() === mo) days.add(Math.floor(t / 86400000));
+    };
+    const monthRe = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+    for (const m of text.matchAll(new RegExp('\\b' + monthRe + '\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(20\\d{2})\\b', 'gi'))) add(Number(m[3]), PAYMENT_MONTHS[m[1].slice(0, 3).toLowerCase()], Number(m[2]));
+    for (const m of text.matchAll(new RegExp('\\b(\\d{1,2})(?:st|nd|rd|th)?\\s+' + monthRe + '\\.?,?\\s+(20\\d{2})\\b', 'gi'))) add(Number(m[3]), PAYMENT_MONTHS[m[2].slice(0, 3).toLowerCase()], Number(m[1]));
+    for (const m of text.matchAll(/\b(20\d{2})[-\/.](\d{1,2})[-\/.](\d{1,2})\b/g)) add(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    for (const m of text.matchAll(/\b(\d{1,2})[-\/.](\d{1,2})[-\/.](20\d{2})\b/g)) {
+        const a = Number(m[1]), b = Number(m[2]), y = Number(m[3]);
+        add(y, a - 1, b);   // month/day
+        add(y, b - 1, a);   // day/month
+    }
+    return [...days];
+}
+function formatPaymentDay(day) { return new Date(day * 86400000).toISOString().slice(0, 10); }
+function analyzePaymentProof(row) {
+    const text = String((row && row.ocr_text) || '');
+    const checks = [];
+    if (!text.trim()) {
+        return [{ key: 'ocr', label: 'Receipt text', state: 'unknown', detail: 'The app did not send any scanned text (scan unavailable or skipped). Check the screenshot yourself.' }];
+    }
+    // Amount: every number written with two decimals, plus plain numbers right after a currency marker.
+    const found = new Set();
+    const skipped = new Set();
+    for (const line of text.split('\n')) collectPaymentAmounts(line, PAYMENT_NON_AMOUNT_LINE.test(line) ? skipped : found);
+    const expected = Number(row.amount_php);
+    const same = (n) => Math.abs(n - expected) < 0.005;
+    if (!found.size && !skipped.size) checks.push({ key: 'amount', label: 'Amount', state: 'unknown', detail: 'No amount could be read from the receipt text.' });
+    else if ([...found].some(same)) checks.push({ key: 'amount', label: 'Amount', state: 'ok', detail: `₱${expected} appears in the receipt text.` });
+    else if (!found.size) checks.push({ key: 'amount', label: 'Amount', state: 'unknown', detail: `Only lines about a balance or fee had numbers${[...skipped].some(same) ? ` (₱${expected} is one of them)` : ''}. Read the paid amount on the screenshot yourself.` });
+    else checks.push({ key: 'amount', label: 'Amount', state: 'warn', detail: `Order is ₱${expected} but the receipt text shows ${[...found].slice(0, 4).map((n) => '₱' + n).join(', ')}${[...skipped].some(same) ? ` (₱${expected} only appears next to a balance/fee line)` : ''}.` });
+    // Reference number the client typed vs the text on the receipt. A real reference has digits; a word such as "GCash" must not count.
+    const typed = normalizePaymentRef(row.reference_number);
+    const typedDigits = (String(row.reference_number || '').match(/[0-9]/g) || []).length;
+    if (typed.length < 4) checks.push({ key: 'reference', label: 'Reference number', state: 'unknown', detail: 'No usable reference number was typed.' });
+    else if (typedDigits < 3) checks.push({ key: 'reference', label: 'Reference number', state: 'warn', detail: `"${row.reference_number}" has almost no digits, so it does not look like a payment reference number.` });
+    else if (normalizePaymentRef(text).includes(typed)) checks.push({ key: 'reference', label: 'Reference number', state: 'ok', detail: `"${row.reference_number}" appears in the receipt text.` });
+    else checks.push({ key: 'reference', label: 'Reference number', state: 'warn', detail: `"${row.reference_number}" was not found in the receipt text. It may be mistyped, or the scan may have misread it.` });
+    // Date: an old receipt of the same amount must not be accepted for a new order. Compared by Philippine calendar day with 1-2 days of slack.
+    const created = row.created_at ? new Date(row.created_at) : null;
+    if (created && !Number.isNaN(created.getTime())) {
+        const requestDay = Math.floor((created.getTime() + 8 * 3600 * 1000) / 86400000);
+        const days = extractPaymentReceiptDays(text);
+        if (!days.length) checks.push({ key: 'date', label: 'Receipt date', state: 'unknown', detail: 'No date could be read from the receipt text.' });
+        else if (days.some((d) => requestDay - d >= -1 && requestDay - d <= 2)) checks.push({ key: 'date', label: 'Receipt date', state: 'ok', detail: 'The receipt date matches the day this request was sent.' });
+        else checks.push({ key: 'date', label: 'Receipt date', state: 'warn', detail: `The receipt shows ${days.slice(0, 3).map(formatPaymentDay).join(' / ')} but the request was sent on ${formatPaymentDay(requestDay)}. It may be an old receipt.` });
+    }
+    // Channel: the QR the client picked (for example GCash) should be named somewhere on the receipt. Weak hint only.
+    const label = String(row.qr_label || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (label.length >= 3 && !/qrph|anybank/.test(label)) {
+        checks.push(normalizePaymentRef(text).includes(normalizePaymentRef(label))
+            ? { key: 'channel', label: 'Payment channel', state: 'ok', detail: `"${row.qr_label}" is mentioned in the receipt text.` }
+            : { key: 'channel', label: 'Payment channel', state: 'unknown', detail: `"${row.qr_label}" was not found in the receipt text (some receipts do not name the wallet).` });
+    }
+    return checks;
+}
 // Is the image body complete? JPEG: the last end-of-image marker must sit in the second half of the file (some phones, e.g. MIUI
 // long screenshots, append extra metadata AFTER it, so the marker is not always in the last bytes). PNG: IEND chunk. WEBP: RIFF size.
 function paymentScreenshotLooksComplete(bytes, mime) {
@@ -19719,6 +19809,8 @@ app.post('/relay/cloud-tokens/manual-payment/submit', requireApiKey, requireAllo
     const payerName = cleanPaymentRequestText(body.payerName, 100);
     const paymentChannel = cleanPaymentRequestText(body.paymentChannel, 60);
     const clientNote = cleanPaymentRequestText(body.clientNote, 1000);
+    // Text the app read from the receipt (advisory only, shown to the developer next to the image). Keep line breaks.
+    const ocrText = String(body.ocrText == null ? '' : body.ocrText).replace(/[\u0000-\u0009\u000b-\u001f\u007f<>]/g, ' ').replace(/[ \t]+/g, ' ').trim().slice(0, 4000);
     const screenshotSha = crypto.createHash('sha256').update(screenshot.bytes).digest('hex');
     try {
         const already = await queryWithRetry(pgPool, 'SELECT installation_id, status FROM token_payment_requests WHERE request_id = $1', [requestId]);
@@ -19745,11 +19837,11 @@ app.post('/relay/cloud-tokens/manual-payment/submit', requireApiKey, requireAllo
             pgPool,
             `INSERT INTO token_payment_requests
              (request_id, installation_id, package_id, package_name, tokens, amount_php, qr_id, qr_label,
-              reference_number, payer_name, payment_channel, client_note, screenshot_mime, screenshot_data, screenshot_sha256)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+              reference_number, payer_name, payment_channel, client_note, screenshot_mime, screenshot_data, screenshot_sha256, ocr_text)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
              ON CONFLICT (request_id) DO NOTHING RETURNING request_id`,
             [requestId, installationId, order.packageId, order.packageName, order.tokens, order.amountPHP, qr.id, qr.label,
-                referenceNumber || null, payerName || null, paymentChannel || null, clientNote || null, screenshot.mime, screenshot.bytes, screenshotSha]
+                referenceNumber || null, payerName || null, paymentChannel || null, clientNote || null, screenshot.mime, screenshot.bytes, screenshotSha, ocrText || null]
         );
         if (!inserted.rows[0]) {
             const prior = await queryWithRetry(pgPool, 'SELECT installation_id, status FROM token_payment_requests WHERE request_id = $1', [requestId]);
@@ -19770,6 +19862,43 @@ app.post('/relay/cloud-tokens/manual-payment/submit', requireApiKey, requireAllo
     }
 });
 
+// The app asks for the status of its own payment proofs (never the screenshot, never the internal review note).
+app.post('/relay/cloud-tokens/manual-payment/status', requireApiKey, requireAllowedDevice, rateLimit('token-manual-status', 60, 60 * 60 * 1000, (req) => req.body?.installationId), async (req, res) => {
+    const installationId = String((req.body && req.body.installationId) || '').trim();
+    if (!installationId) return res.status(400).json({ success: false, message: 'Missing installationId.' });
+    if (!pgPool) return res.status(503).json({ success: false, message: 'The payment request inbox is not available right now.' });
+    try {
+        const result = await queryWithRetry(
+            pgPool,
+            `SELECT request_id, package_id, package_name, tokens, amount_php, reference_number, status, reject_reason, created_at, reviewed_at
+             FROM token_payment_requests WHERE installation_id = $1 ORDER BY created_at DESC LIMIT 15`,
+            [installationId]
+        );
+        res.set('Cache-Control', 'no-store');
+        res.json({
+            success: true,
+            requests: result.rows.map((r) => ({
+                requestId: r.request_id, packageId: r.package_id, packageName: r.package_name, tokens: Number(r.tokens),
+                amountPHP: Number(r.amount_php), referenceNumber: r.reference_number, status: r.status,
+                reason: r.status === 'rejected' ? (PAYMENT_REJECT_REASONS[r.reject_reason] || PAYMENT_REJECT_REASONS.other) : null,
+                reasonCode: r.status === 'rejected' ? (PAYMENT_REJECT_REASONS[r.reject_reason] ? r.reject_reason : 'other') : null,
+                // The money may already be in the developer's account (unreadable receipt, payment not found yet): the client only needs to send a clear receipt again, not pay again.
+                canResend: r.status === 'rejected' && PAYMENT_RESEND_REASONS.has(PAYMENT_REJECT_REASONS[r.reject_reason] ? r.reject_reason : 'other'),
+                createdAt: r.created_at, reviewedAt: r.reviewed_at
+            }))
+        });
+    } catch (err) {
+        res.status(503).json({ success: false, message: 'Could not load your payment requests right now.' });
+    }
+});
+app.get('/relay/admin/api/token-payment-requests/pending-count', requireAdminKey, async (req, res) => {
+    if (!pgPool) return res.status(503).json({ success: false, message: 'The token payment inbox database is not available.' });
+    try {
+        const r = await queryWithRetry(pgPool, `SELECT COUNT(*)::int AS n FROM token_payment_requests WHERE status = 'pending'`);
+        res.set('Cache-Control', 'no-store');
+        res.json({ success: true, pending: (r.rows[0] && r.rows[0].n) || 0 });
+    } catch (err) { res.status(503).json({ success: false, message: err.message }); }
+});
 app.get('/relay/admin/api/token-payment-requests', requireAdminKey, async (req, res) => {
     if (!pgPool) return res.status(503).json({ success: false, message: 'The token payment inbox database is not available.' });
     const requested = String(req.query.status || 'pending');
@@ -19780,14 +19909,35 @@ app.get('/relay/admin/api/token-payment-requests', requireAdminKey, async (req, 
             pgPool,
             `SELECT request_id, purchase_id, installation_id, package_id, package_name, tokens, amount_php,
                     qr_id, qr_label, reference_number, payer_name, payment_channel, client_note,
-                    status, review_note, reviewed_at, created_at, updated_at
+                    status, review_note, reviewed_at, created_at, updated_at, reject_reason, ocr_text
              FROM token_payment_requests
              WHERE ($1 = 'all' OR status = $1)
              ORDER BY created_at DESC LIMIT $2`,
             [filter, limit]
         );
+        const rows = result.rows.map((row) => {
+            const checks = row.status === 'pending' ? analyzePaymentProof(row) : [];
+            const out = Object.assign({}, row, { check_warnings: checks.filter((c) => c.state === 'warn').length, has_ocr: !!(row.ocr_text && row.ocr_text.trim()) });
+            delete out.ocr_text;
+            return out;
+        });
+        // Small summary for the top of the admin page: waiting now, and what was issued today (Philippine calendar day).
+        let summary = null;
+        try {
+            const sm = await queryWithRetry(
+                pgPool,
+                `SELECT COUNT(*) FILTER (WHERE status = 'pending')::int AS pending,
+                        COUNT(*) FILTER (WHERE status = 'issued' AND reviewed_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'Asia/Manila'))::int AS issued_today,
+                        COALESCE(SUM(amount_php) FILTER (WHERE status = 'issued' AND reviewed_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'Asia/Manila')), 0)::float8 AS issued_today_php,
+                        COALESCE(SUM(tokens) FILTER (WHERE status = 'issued' AND reviewed_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Manila') AT TIME ZONE 'Asia/Manila')), 0)::float8 AS issued_today_tokens,
+                        COALESCE(SUM(amount_php) FILTER (WHERE status = 'pending'), 0)::float8 AS pending_php
+                 FROM token_payment_requests`
+            );
+            const r0 = sm.rows[0] || {};
+            summary = { pending: r0.pending || 0, pendingPHP: r0.pending_php || 0, issuedToday: r0.issued_today || 0, issuedTodayPHP: r0.issued_today_php || 0, issuedTodayTokens: r0.issued_today_tokens || 0 };
+        } catch (_) { summary = null; }
         res.set('Cache-Control', 'no-store');
-        res.json({ success: true, requests: result.rows, status: filter, limit });
+        res.json({ success: true, requests: rows, status: filter, limit, summary });
     } catch (err) {
         res.status(503).json({ success: false, message: `Could not load payment requests: ${err.message}` });
     }
@@ -19835,13 +19985,53 @@ app.get('/relay/admin/api/token-payment-requests/:id', requireAdminKey, async (r
             pgPool,
             `SELECT request_id, purchase_id, installation_id, package_id, package_name, tokens, amount_php,
                     qr_id, qr_label, reference_number, payer_name, payment_channel, client_note,
-                    status, review_note, reviewed_at, created_at, screenshot_mime,
+                    status, review_note, reviewed_at, created_at, screenshot_mime, reject_reason, ocr_text,
                     octet_length(screenshot_data) AS screenshot_bytes
              FROM token_payment_requests WHERE request_id = $1`,
             [requestId]
         );
         const row = result.rows[0];
         if (!row) return res.status(404).json({ success: false, message: 'Payment request not found.' });
+        // This client's history, and other requests that used the same reference number (any status, including rejected).
+        const hist = await queryWithRetry(
+            pgPool,
+            `SELECT COUNT(*)::int AS total,
+                    COUNT(*) FILTER (WHERE status = 'issued')::int AS issued,
+                    COUNT(*) FILTER (WHERE status = 'rejected')::int AS rejected,
+                    COUNT(*) FILTER (WHERE status = 'pending')::int AS pending,
+                    MIN(created_at) AS first_at
+             FROM token_payment_requests WHERE installation_id = $1`,
+            [row.installation_id]
+        );
+        const refKey = String(row.reference_number || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const related = refKey.length >= 6 ? await queryWithRetry(
+            pgPool,
+            `SELECT request_id, status, installation_id, created_at FROM token_payment_requests
+             WHERE request_id <> $1 AND regexp_replace(lower(reference_number), '[^a-z0-9]', '', 'g') = $2 ORDER BY created_at DESC LIMIT 5`,
+            [requestId, refKey]
+        ) : { rows: [] };
+        // Other requests whose typed reference number appears INSIDE this receipt's scanned text: the same receipt sent again under a
+        // different typed reference or as a re-taken screenshot. Advisory only (the scan can miss characters), so it never blocks anything.
+        const ocrKey = String(row.ocr_text || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const relatedOcrRaw = ocrKey.length >= 8 ? await queryWithRetry(
+            pgPool,
+            `SELECT request_id, status, installation_id, created_at FROM token_payment_requests
+             WHERE request_id <> $1 AND reference_number IS NOT NULL
+               AND length(regexp_replace(reference_number, '[^0-9]', '', 'g')) >= 6
+               AND position(regexp_replace(lower(reference_number), '[^a-z0-9]', '', 'g') in $2::text) > 0
+             ORDER BY created_at DESC LIMIT 10`,
+            [requestId, ocrKey]
+        ) : { rows: [] };
+        const relatedSameRefIds = new Set(related.rows.map((r) => r.request_id));
+        const relatedByOcr = relatedOcrRaw.rows.filter((r) => !relatedSameRefIds.has(r.request_id)).slice(0, 5);
+        const detailChecks = row.status === 'pending' ? analyzePaymentProof(row) : [];
+        // Pre-selects the reject reason in the admin page (the developer can still change it).
+        let suggestedRejectReason = null;
+        if (row.status === 'pending') {
+            if (related.rows.concat(relatedByOcr).some((r) => r.status === 'issued' || r.status === 'pending')) suggestedRejectReason = 'duplicate';
+            else if (detailChecks.some((c) => c.key === 'amount' && c.state === 'warn')) suggestedRejectReason = 'wrong_amount';
+        }
+        const h = hist.rows[0] || {};
         res.set('Cache-Control', 'no-store');
         res.json({
             success: true,
@@ -19853,8 +20043,16 @@ app.get('/relay/admin/api/token-payment-requests/:id', requireAdminKey, async (r
                 paymentChannel: row.payment_channel, clientNote: row.client_note, status: row.status,
                 reviewNote: row.review_note, reviewedAt: row.reviewed_at, createdAt: row.created_at,
                 screenshotMime: row.screenshot_mime, screenshotBytes: Number(row.screenshot_bytes) || 0,
-                screenshotPath: `/token-payment-requests/${encodeURIComponent(row.request_id)}/screenshot`
-            }
+                screenshotPath: `/token-payment-requests/${encodeURIComponent(row.request_id)}/screenshot`,
+                rejectReason: row.reject_reason || null,
+                checks: detailChecks,
+                suggestedRejectReason,
+                ocrText: row.ocr_text || '',
+                clientHistory: { total: h.total || 0, issued: h.issued || 0, rejected: h.rejected || 0, pending: h.pending || 0, firstAt: h.first_at || null },
+                relatedByReference: related.rows.map((r) => ({ requestId: r.request_id, status: r.status, sameClient: r.installation_id === row.installation_id, createdAt: r.created_at })),
+                relatedByOcr: relatedByOcr.map((r) => ({ requestId: r.request_id, status: r.status, sameClient: r.installation_id === row.installation_id, createdAt: r.created_at }))
+            },
+            rejectReasons: Object.keys(PAYMENT_REJECT_REASONS)
         });
     } catch (err) {
         res.status(503).json({ success: false, message: `Could not load the payment request: ${err.message}` });
@@ -19864,6 +20062,8 @@ app.post('/relay/admin/api/token-payment-requests/:id/approve', requireAdminKey,
     if (!pgPool) return res.status(503).json({ success: false, message: 'The token wallet database is not available.' });
     const requestId = String(req.params.id || '').trim();
     const reviewNote = cleanPaymentRequestText(req.body?.reviewNote, 1000);
+    // The developer must confirm the money really arrived in their own wallet/bank before tokens are issued.
+    if (req.body?.walletConfirmed !== true) return res.status(400).json({ success: false, message: 'Confirm that you checked this payment in your own wallet/bank first, then try again (refresh the page if you do not see the checkbox).' });
     let client = null;
     let committed = false;
     let approved = null;
@@ -19937,17 +20137,55 @@ app.post('/relay/admin/api/token-payment-requests/:id/reject', requireAdminKey, 
     if (!pgPool) return res.status(503).json({ success: false, message: 'The token payment inbox database is not available.' });
     const requestId = String(req.params.id || '').trim();
     const reviewNote = cleanPaymentRequestText(req.body?.reviewNote, 1000);
+    const rawReason = String(req.body?.reason || 'other').trim();
+    const rejectReason = Object.prototype.hasOwnProperty.call(PAYMENT_REJECT_REASONS, rawReason) ? rawReason : 'other';
     try {
         const result = await queryWithRetry(
             pgPool,
-            `UPDATE token_payment_requests SET status = 'rejected', review_note = $2, reviewed_at = now(), updated_at = now()
+            `UPDATE token_payment_requests SET status = 'rejected', review_note = $2, reject_reason = $3, reviewed_at = now(), updated_at = now()
              WHERE request_id = $1 AND status = 'pending' RETURNING request_id`,
-            [requestId, reviewNote || null]
+            [requestId, reviewNote || null, rejectReason]
         );
         if (!result.rows[0]) return res.status(409).json({ success: false, message: 'This request is missing or is no longer pending.' });
         res.json({ success: true, requestId, status: 'rejected' });
     } catch (err) {
         res.status(503).json({ success: false, message: `Could not reject the payment request: ${err.message}` });
+    }
+});
+
+// Undo a mistaken rejection: the request goes back to "pending" (the client sees "Waiting for verification" again).
+// Refused when another pending/issued request already uses the same screenshot or reference number (anti double-credit).
+app.post('/relay/admin/api/token-payment-requests/:id/reopen', requireAdminKey, rateLimit('token-payment-request-reopen', 60, 60 * 60 * 1000), async (req, res) => {
+    if (!pgPool) return res.status(503).json({ success: false, message: 'The token payment inbox database is not available.' });
+    const requestId = String(req.params.id || '').trim();
+    const reviewNote = cleanPaymentRequestText(req.body?.reviewNote, 1000);
+    try {
+        const cur = await queryWithRetry(pgPool, 'SELECT status, reference_number FROM token_payment_requests WHERE request_id = $1', [requestId]);
+        const row = cur.rows[0];
+        if (!row) return res.status(404).json({ success: false, message: 'Payment request not found.' });
+        if (row.status !== 'rejected') return res.status(409).json({ success: false, message: 'Only rejected requests can be reopened.' });
+        const refKey = String(row.reference_number || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (refKey.length >= 6) {
+            const dup = await queryWithRetry(
+                pgPool,
+                `SELECT request_id FROM token_payment_requests
+                 WHERE request_id <> $1 AND status IN ('pending', 'issued') AND regexp_replace(lower(reference_number), '[^a-z0-9]', '', 'g') = $2 LIMIT 1`,
+                [requestId, refKey]
+            );
+            if (dup.rows[0]) return res.status(409).json({ success: false, message: 'Another pending or issued request already uses this reference number, so this one cannot be reopened.' });
+        }
+        const result = await queryWithRetry(
+            pgPool,
+            `UPDATE token_payment_requests SET status = 'pending', reject_reason = NULL, reviewed_at = NULL,
+                review_note = COALESCE(NULLIF($2, ''), review_note), updated_at = now()
+             WHERE request_id = $1 AND status = 'rejected' RETURNING request_id`,
+            [requestId, reviewNote]
+        );
+        if (!result.rows[0]) return res.status(409).json({ success: false, message: 'This request is no longer rejected.' });
+        res.json({ success: true, requestId, status: 'pending' });
+    } catch (err) {
+        if (err && err.code === '23505') return res.status(409).json({ success: false, message: 'Another pending or issued request already uses the same screenshot, so this one cannot be reopened.' });
+        res.status(503).json({ success: false, message: `Could not reopen the payment request: ${err.message}` });
     }
 });
 
