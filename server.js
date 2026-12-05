@@ -19781,14 +19781,54 @@ app.get('/relay/admin/api/token-payment-requests', requireAdminKey, async (req, 
         res.status(503).json({ success: false, message: `Could not load payment requests: ${err.message}` });
     }
 });
+// The screenshot is served as its own binary response (not as a ~1.3 MB base64 string inside JSON). A huge data: URL made
+// Chrome on phones show a blank white box / crash the tab, and window.open() blocks data: URLs.
+function sniffPaymentScreenshotMime(bytes, fallbackMime) {
+    if (bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
+    if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+    if (bytes.length > 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+    return /^image\/(png|jpeg|webp)$/.test(String(fallbackMime || '')) ? fallbackMime : null;
+}
+app.get('/relay/admin/api/token-payment-requests/:id/screenshot', requireAdminKey, async (req, res) => {
+    if (!pgPool) return res.status(503).json({ success: false, message: 'The token payment inbox database is not available.' });
+    const requestId = String(req.params.id || '').trim();
+    try {
+        const result = await queryWithRetry(pgPool, 'SELECT screenshot_mime, screenshot_data FROM token_payment_requests WHERE request_id = $1', [requestId]);
+        const row = result.rows[0];
+        if (!row) return res.status(404).json({ success: false, message: 'Payment request not found.' });
+        const imageBytes = Buffer.isBuffer(row.screenshot_data) ? row.screenshot_data : Buffer.from(row.screenshot_data || '');
+        if (!imageBytes.length) return res.status(404).json({ success: false, message: 'This request has no screenshot saved.' });
+        const mime = sniffPaymentScreenshotMime(imageBytes, row.screenshot_mime);
+        if (!mime) return res.status(422).json({ success: false, message: 'The saved screenshot is not a valid PNG, JPG or WEBP image.' });
+        res.set({
+            'Content-Type': mime,
+            'Content-Length': String(imageBytes.length),
+            'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
+            'Content-Security-Policy': "default-src 'none'; sandbox"
+        });
+        res.end(imageBytes);
+    } catch (err) {
+        console.error('⚠️ Token payment screenshot load failed:', err && err.message);
+        if (!res.headersSent) res.status(503).json({ success: false, message: `Could not load the screenshot: ${err.message}` });
+    }
+});
 app.get('/relay/admin/api/token-payment-requests/:id', requireAdminKey, async (req, res) => {
     if (!pgPool) return res.status(503).json({ success: false, message: 'The token payment inbox database is not available.' });
     const requestId = String(req.params.id || '').trim();
     try {
-        const result = await queryWithRetry(pgPool, 'SELECT * FROM token_payment_requests WHERE request_id = $1', [requestId]);
+        // Does NOT read screenshot_data: only its size (octet_length) so the details load instantly and use no memory.
+        const result = await queryWithRetry(
+            pgPool,
+            `SELECT request_id, purchase_id, installation_id, package_id, package_name, tokens, amount_php,
+                    qr_id, qr_label, reference_number, payer_name, payment_channel, client_note,
+                    status, review_note, reviewed_at, created_at, screenshot_mime,
+                    octet_length(screenshot_data) AS screenshot_bytes
+             FROM token_payment_requests WHERE request_id = $1`,
+            [requestId]
+        );
         const row = result.rows[0];
         if (!row) return res.status(404).json({ success: false, message: 'Payment request not found.' });
-        const imageBytes = Buffer.isBuffer(row.screenshot_data) ? row.screenshot_data : Buffer.from(row.screenshot_data || '');
         res.set('Cache-Control', 'no-store');
         res.json({
             success: true,
@@ -19799,7 +19839,8 @@ app.get('/relay/admin/api/token-payment-requests/:id', requireAdminKey, async (r
                 referenceNumber: row.reference_number, payerName: row.payer_name,
                 paymentChannel: row.payment_channel, clientNote: row.client_note, status: row.status,
                 reviewNote: row.review_note, reviewedAt: row.reviewed_at, createdAt: row.created_at,
-                screenshotDataUrl: `data:${row.screenshot_mime};base64,${imageBytes.toString('base64')}`
+                screenshotMime: row.screenshot_mime, screenshotBytes: Number(row.screenshot_bytes) || 0,
+                screenshotPath: `/token-payment-requests/${encodeURIComponent(row.request_id)}/screenshot`
             }
         });
     } catch (err) {

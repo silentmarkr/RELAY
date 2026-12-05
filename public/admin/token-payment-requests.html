@@ -42,7 +42,7 @@ button:hover{border-color:#52739b}button:disabled{opacity:.45;cursor:not-allowed
 .request:hover{border-color:#3b5a7a}.request button{white-space:nowrap}
 .req-title{font-weight:800;overflow-wrap:anywhere}.req-meta{font-size:.76rem;color:var(--muted);overflow-wrap:anywhere}
 .empty{padding:34px 16px;text-align:center;color:var(--muted);border:1px dashed #30425c;border-radius:13px}
-.overlay{display:none;position:fixed;inset:0;z-index:9999;background:rgba(2,6,12,.78);backdrop-filter:blur(8px);padding:18px;overflow:auto}
+.overlay{display:none;position:fixed;inset:0;z-index:9999;background:rgba(2,6,12,.94);padding:18px;overflow:auto;overscroll-behavior:contain}
 .overlay.show{display:flex;align-items:flex-start;justify-content:center}
 .dialog{width:min(920px,100%);margin:auto;background:#0c1421;border:1px solid #2a3c56;border-radius:18px;padding:17px;box-shadow:0 25px 90px rgba(0,0,0,.55)}
 .dialoghead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
@@ -50,7 +50,11 @@ button:hover{border-color:#52739b}button:disabled{opacity:.45;cursor:not-allowed
 .detail{border:1px solid #22324a;background:#0a111d;border-radius:11px;padding:10px 12px;min-width:0}
 .detail label{display:block;color:var(--muted);font-size:.68rem;text-transform:uppercase;letter-spacing:.08em;font-weight:800}
 .detail div{margin-top:4px;white-space:pre-wrap;overflow-wrap:anywhere}
-.shot{display:block;max-width:100%;max-height:72vh;margin:12px auto 4px;border-radius:12px;background:#fff;cursor:zoom-in}
+.shotwrap{margin:12px 0 4px;text-align:center}
+.shot{display:block;max-width:100%;max-height:min(72vh,720px);width:auto;height:auto;object-fit:contain;margin:0 auto;border-radius:12px;background:#0a111d;cursor:zoom-in}
+.shotmsg{border:1px dashed #2a3c56;border-radius:12px;padding:18px 12px;color:var(--muted);font-size:.9rem}
+.shotlinks{margin-top:8px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.shotlinks a,.shotlinks button{font-size:.85rem;display:inline-block;padding:8px 12px;border:1px solid #2a3c56;border-radius:10px;color:inherit;text-decoration:none;cursor:pointer}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .loading{color:var(--muted);padding:22px;text-align:center}
 @media(max-width:720px){main{padding:17px 12px 74px}.grid{grid-template-columns:1fr}.request{grid-template-columns:minmax(0,1fr) auto}.request .middle{grid-column:1}.request button{grid-column:2;grid-row:1 / span 2}.details{grid-template-columns:1fr}.card{padding:14px}}
@@ -150,8 +154,45 @@ button:hover{border-color:#52739b}button:disabled{opacity:.45;cursor:not-allowed
     const content=document.createElement('div');content.textContent=value==null||value===''?'—':String(value);
     box.append(title,content);return box;
   }
+  // The screenshot is fetched as a binary Blob (with the admin key header) and shown through a short blob: URL.
+  // No giant base64 data: URL in the page, so phones do not blank out or crash the tab; failures show a message + retry.
+  let shotUrl=null;
+  function revokeShot(){if(shotUrl){try{URL.revokeObjectURL(shotUrl)}catch(_){}shotUrl=null;}}
+  function buildScreenshotBox(r){
+    const wrap=document.createElement('div');wrap.className='shotwrap';
+    const msg=document.createElement('div');msg.className='shotmsg';wrap.appendChild(msg);
+    const load=async()=>{
+      revokeShot();wrap.textContent='';wrap.appendChild(msg);msg.textContent='Loading screenshot…';
+      try{
+        const response=await fetch('/relay/admin/api'+r.screenshotPath,{headers:{'x-relay-admin-key':keyEl.value},cache:'no-store'});
+        if(!response.ok){let m='HTTP '+response.status;try{const j=await response.json();if(j&&j.message)m=j.message}catch(_){}throw new Error(m);}
+        const blob=await response.blob();
+        if(!blob.size||!/^image\//.test(blob.type))throw new Error('The server did not return an image.');
+        const url=URL.createObjectURL(blob);shotUrl=url;
+        const image=document.createElement('img');image.className='shot';image.alt='Uploaded payment screenshot';image.decoding='async';
+        image.title='Open screenshot in a new tab';
+        image.onclick=()=>window.open(url,'_blank','noopener');
+        image.onerror=()=>{msg.textContent='The browser could not display this screenshot ('+Math.round(blob.size/1024)+' KB). Use Open / Download below, or Retry.';wrap.textContent='';wrap.appendChild(msg);addLinks(url,blob);};
+        image.onload=()=>{if(msg.parentNode)msg.remove();};
+        wrap.textContent='';wrap.appendChild(image);addLinks(url,blob);
+      }catch(error){msg.textContent='Could not load the screenshot: '+error.message;wrap.textContent='';wrap.appendChild(msg);addLinks(null,null);}
+    };
+    function addLinks(url,blob){
+      const old=wrap.querySelector('.shotlinks');if(old)old.remove();
+      const links=document.createElement('div');links.className='shotlinks';
+      const retry=document.createElement('button');retry.type='button';retry.className='quiet';retry.textContent='↻ Retry';retry.onclick=load;links.appendChild(retry);
+      if(url){
+        const open=document.createElement('a');open.href=url;open.target='_blank';open.rel='noopener';open.textContent='Open';open.className='quiet';
+        const dl=document.createElement('a');dl.href=url;dl.download='payment-proof-'+String(r.requestId).slice(-12)+(blob&&blob.type==='image/png'?'.png':blob&&blob.type==='image/webp'?'.webp':'.jpg');dl.textContent='Download';dl.className='quiet';
+        links.append(open,dl);
+      }
+      wrap.appendChild(links);
+    }
+    load();
+    return wrap;
+  }
   async function openRequest(id){
-    currentRequest=id;$('detailOverlay').classList.add('show');$('detailContent').className='loading';$('detailContent').textContent='Loading screenshot and details…';
+    revokeShot();currentRequest=id;$('detailOverlay').classList.add('show');$('detailContent').className='loading';$('detailContent').textContent='Loading screenshot and details…';
     try{
       const data=await api('/token-payment-requests/'+encodeURIComponent(id));
       const r=data.request;
@@ -166,8 +207,7 @@ button:hover{border-color:#52739b}button:disabled{opacity:.45;cursor:not-allowed
         ['Client note',r.clientNote],['Review note',r.reviewNote]
       ].forEach(pair=>grid.appendChild(detailCard(pair[0],pair[1])));
       content.appendChild(grid);
-      const image=document.createElement('img');image.className='shot';image.alt='Uploaded payment screenshot';image.src=r.screenshotDataUrl;image.title='Open screenshot in a new tab';image.onclick=()=>window.open(r.screenshotDataUrl,'_blank','noopener');
-      content.appendChild(image);
+      content.appendChild(buildScreenshotBox(r));
       const note=document.createElement('label');note.className='field';note.textContent='Developer review note (optional)';
       const textarea=document.createElement('textarea');textarea.id='reviewNote';textarea.rows=2;textarea.maxLength=1000;textarea.placeholder='Internal note for this request';note.appendChild(textarea);content.appendChild(note);
       const actions=document.createElement('div');actions.className='actions';
@@ -192,7 +232,7 @@ button:hover{border-color:#52739b}button:disabled{opacity:.45;cursor:not-allowed
       $('detailContent').className='';$('detailContent').textContent='';$('detailContent').appendChild(content);
     }catch(error){$('detailContent').textContent=error.message;say(error.message,true);}
   }
-  function closeRequest(){currentRequest=null;$('detailOverlay').classList.remove('show');}
+  function closeRequest(){currentRequest=null;revokeShot();$('detailOverlay').classList.remove('show');}
   async function connectAndLoad(){
     setQuiet();
     if(!keyEl.value){say('Enter the RELAY admin key first.',true);return;}
