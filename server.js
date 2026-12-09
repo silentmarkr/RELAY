@@ -10861,6 +10861,13 @@ app.get('/relay/images/:id', async (req, res) => {
         res.send(r.rows[0].data);
     } catch (err) { res.status(500).end(); }
 });
+// ===== FILES (Admin > Files): kahit anong file, may public download link =====
+// Tingnan ang file-share.js. Naka-save sa Postgres (relay_files); public link: /relay/f/<token> at /relay/f/<token>/download.
+require('./file-share').register(app, {
+    express, crypto, requireAdminKey, rateLimit, queryWithRetry,
+    getPool: appUpdatePool,
+    getBase: appShareBase
+});
 // Edit the release notes of the version that is already published (no new upload, same versionCode/APK/SHA-256).
 app.post('/relay/admin/api/app-updates/notes', requireAdminKey, rateLimit('app-update-notes', 60, 60 * 60 * 1000), async (req, res) => {
     try {

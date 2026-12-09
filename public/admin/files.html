@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#05070d"><title>Files — RELAY Admin</title>
+<style>
+:root{color-scheme:dark;--bg:#05070d;--card:#101625;--line:#26334f;--text:#eafcff;--muted:#9aabc9;--accent:#22e5ff;--green:#3ddc84;--red:#ff5c72;--amber:#ffc857}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:18px 14px 60px}
+a{color:var(--accent)}h1{font-size:1.4rem;margin:.4rem 0}h2{font-size:1.05rem;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:14px 0}
+.field{display:flex;flex-direction:column;gap:4px;font-size:.85rem;color:var(--muted);margin:8px 0}
+input,select{background:#0a0f1c;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit;width:100%}
+button{background:#16213a;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px 16px;font:inherit;cursor:pointer}
+button.primary{background:var(--accent);color:#04222a;border-color:var(--accent);font-weight:700}
+button.danger{background:var(--red);color:#2a0710;border-color:var(--red);font-weight:700}
+button.on{background:#0a1a14;border-color:#1f5a3d;color:var(--green);font-weight:700}
+button:disabled{opacity:.5;cursor:not-allowed}
+.small{font-size:.8rem;color:var(--muted)}
+.notice{margin:10px 0;padding:9px 12px;border-radius:8px;background:#0a1a14;border:1px solid #1f5a3d;color:var(--green);display:none}
+.notice.error{background:#2a0e14;border-color:#7a2230;color:var(--red)}.notice.show{display:block}
+.warn{background:#2a2108;border:1px solid #6b5514;color:var(--amber);padding:9px 12px;border-radius:8px;margin:10px 0}
+.badge{display:inline-block;padding:2px 10px;border-radius:999px;font-size:.78rem;border:1px solid var(--line)}
+.badge.live{border-color:#1f5a3d;background:#0a1a14;color:var(--green)}
+.badge.exp{border-color:#6b5514;background:#2a2108;color:var(--amber)}
+.file{border-top:1px solid var(--line);padding:12px 0}
+.file:first-child{border-top:0}
+.fname{font-weight:700;word-break:break-word}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.78rem;word-break:break-all}
+.ctl{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.ctl button,.ctl select{padding:6px 10px;width:auto}
+.chk{display:flex;align-items:center;gap:8px;margin:10px 0 0;color:var(--text);font-size:.9rem;cursor:pointer}
+.chk input{width:auto}
+.share{margin-top:8px;padding:10px;border:1px solid #1f5a3d;border-radius:10px;background:#0a1a14}
+.share .lnk{display:flex;gap:6px;align-items:center;margin:4px 0}
+.share .lnk .mono{flex:1;min-width:0}
+.share .lnk button{padding:4px 10px;flex:0 0 auto}
+.bar{height:8px;background:#0a0f1c;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-top:6px}
+.bar>i{display:block;height:100%;width:0;background:var(--accent)}
+</style><link rel="stylesheet" href="admin-ui.css">
+<script src="admin-ui.js" defer></script>
+</head>
+<body><main>
+<p><a href="index.html#system">← RELAY Admin</a></p>
+<h1>📁 Files</h1>
+<div class="warn">Anumang file (ZIP, APK, Excel, CSV, PDF, atbp.) ay naka-save sa <b>database</b> (hindi sa disk), kaya hindi nawawala kapag nag-deploy ang Render. Hanggang <b><span id="maxmb">100</span> MB</b> bawat file. Puwede mo itong i-download dito sa admin, o i-share bilang <b>public download link</b> na hindi na nangangailangan ng login.</div>
+
+<section class="card"><h2>Admin authentication</h2>
+<label class="field">RELAY admin key<input id="adminKey" type="password" autocomplete="current-password" placeholder="Enter ADMIN_KEY"></label>
+<button id="connectBtn">Connect</button></section>
+
+<div id="notice" class="notice" role="status"></div>
+
+<section class="card"><h2>Mag-upload</h2>
+<label class="field">Pumili ng file (puwedeng marami, kahit anong uri)<input id="files" type="file" multiple></label>
+<label class="chk"><input type="checkbox" id="shareNow"> I-share agad bilang <b>public download link</b></label>
+<label class="field" id="expWrap" style="display:none">Mag-expire ang link pagkalipas ng
+<select id="upExp"><option value="0">Hindi mag-e-expire</option><option value="1">1 araw</option><option value="7">7 araw</option><option value="30">30 araw</option><option value="90">90 araw</option></select></label>
+<button id="uploadBtn" class="primary" disabled style="margin-top:10px">⬆️ I-upload</button>
+<div id="prog" class="small" style="margin-top:8px"></div><div class="bar" id="barWrap" style="display:none"><i id="bar"></i></div></section>
+
+<section class="card"><h2>Lahat ng file</h2>
+<input id="q" type="search" placeholder="Hanapin ang pangalan ng file…" style="margin-bottom:8px">
+<p id="total" class="small"></p><div id="list" class="small">Mag-connect muna.</div></section>
+
+<script>
+(function(){
+  const $=id=>document.getElementById(id);
+  function say(m,bad){const n=$('notice');n.textContent=m;n.className='notice show'+(bad?' error':'')}
+  function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+  const hdr=()=>({'x-relay-admin-key':$('adminKey').value});
+  async function api(p,method,body){
+    const r=await fetch(p,{method,headers:Object.assign({'Content-Type':'application/json'},hdr()),body:body?JSON.stringify(body):undefined});
+    let j={};try{j=await r.json()}catch(_){}
+    if(!r.ok||j.success===false){const e=new Error(j.message||('HTTP '+r.status));e.status=r.status;throw e}
+    return j;
+  }
+  const kb=n=>n>=1073741824?(n/1073741824).toFixed(2)+' GB':n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.ceil(n/1024))+' KB';
+  const icon=n=>{const e=(String(n).split('.').pop()||'').toLowerCase();
+    if(['zip','rar','7z','gz','tar'].includes(e))return'🗜️';if(e==='apk')return'📲';if(['xls','xlsx','csv','ods'].includes(e))return'📊';
+    if(e==='pdf')return'📕';if(['doc','docx','txt','md'].includes(e))return'📄';if(['png','jpg','jpeg','gif','webp'].includes(e))return'🖼️';
+    if(['mp4','mov','mkv','webm'].includes(e))return'🎞️';if(['mp3','wav','m4a'].includes(e))return'🎵';return'📁'};
+  let FILES=[],MAXB=100*1048576,QUOTA=0;
+  function expText(f){
+    if(f.shareExpired)return'<span class="badge exp">Expired na ang link</span>';
+    if(!f.shareEnabled)return'';
+    if(!f.shareExpiresAt)return'<span class="badge live">Public · walang expiry</span>';
+    return'<span class="badge live">Public · hanggang '+new Date(f.shareExpiresAt).toLocaleDateString()+'</span>';
+  }
+  function expSelect(f){
+    return '<select data-exp="'+esc(f.id)+'" aria-label="Expiry"><option value="0">Walang expiry</option><option value="1">1 araw mula ngayon</option><option value="7">7 araw mula ngayon</option><option value="30">30 araw mula ngayon</option><option value="90">90 araw mula ngayon</option></select>';
+  }
+  function row(f){
+    const share=f.shareEnabled
+      ? '<div class="share"><div class="small">Public link (page na may Download button)</div><div class="lnk"><span class="mono">'+esc(f.shareUrl||'—')+'</span>'+(f.shareUrl?'<button data-copy="'+esc(f.shareUrl)+'">📋 Copy</button>':'')+'</div>'
+        +'<div class="small" style="margin-top:6px">Direktang download (walang page)</div><div class="lnk"><span class="mono">'+esc(f.directUrl||'—')+'</span>'+(f.directUrl?'<button data-copy="'+esc(f.directUrl)+'">📋 Copy</button>':'')+'</div>'
+        +'<div class="ctl">'+expSelect(f)+'<button class="danger" data-unshare="'+esc(f.id)+'">⛔ Itigil ang pag-share</button></div></div>'
+      : '';
+    return '<div class="file" data-id="'+esc(f.id)+'"><div class="fname">'+icon(f.name)+' '+esc(f.name)+'</div>'
+      +'<div class="small">'+kb(f.size)+' · '+new Date(f.createdAt).toLocaleString()+' · '+f.downloads+' public download'+(f.downloads===1?'':'s')+' '+expText(f)+'</div>'
+      +'<div class="small mono" title="SHA-256">'+esc(f.sha256)+'</div>'
+      +'<div class="ctl"><button data-dl="'+esc(f.id)+'">⬇️ Download</button>'
+      +(f.shareEnabled?'':'<button class="on" data-share="'+esc(f.id)+'">🔗 I-share bilang public link</button>')
+      +'<button data-ren="'+esc(f.id)+'">✏️ Palitan ang pangalan</button><button class="danger" data-del="'+esc(f.id)+'">🗑</button></div>'+share+'</div>';
+  }
+  function render(){
+    const q=$('q').value.trim().toLowerCase();
+    const list=FILES.filter(f=>!q||f.name.toLowerCase().includes(q));
+    const used=FILES.reduce((n,f)=>n+(f.size||0),0);
+    $('total').textContent=FILES.length?(FILES.length+' file · '+kb(used)+' ang gamit sa database'+(QUOTA?' (limit '+kb(QUOTA)+')':'')):'';
+    $('list').innerHTML=list.length?list.map(row).join(''):(FILES.length?'Walang tugma sa hinahanap mo.':'Wala pang file.');
+    $('maxmb').textContent=Math.round(MAXB/1048576);
+    FILES.forEach(f=>{const el=document.querySelector('select[data-exp="'+f.id+'"]');
+      if(el&&f.shareExpiresAt){const days=Math.round((new Date(f.shareExpiresAt)-Date.now())/86400000);el.insertAdjacentHTML('afterbegin','<option value="keep" selected>Hanggang '+new Date(f.shareExpiresAt).toLocaleDateString()+' (kasalukuyan)</option>');void days}});
+  }
+  async function load(){
+    const j=await api('/relay/admin/api/files','GET');
+    if(j.noDatabase){FILES=[];$('list').textContent='Walang database na naka-connect, kaya hindi makakapag-save.';return}
+    FILES=j.files||[];MAXB=j.maxBytes||MAXB;QUOTA=j.quotaBytes||0;render();
+  }
+  async function act(fn,okMsg){try{await fn();if(okMsg)say(okMsg);await load()}catch(e){say(e.message,true);try{await load()}catch(_){}}}
+  function copy(txt){
+    if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(()=>say('Na-copy ang link.'),()=>say(txt));else say(txt);
+  }
+  async function adminDownload(id){
+    const f=FILES.find(x=>x.id===id);if(!f)return;
+    say('Dina-download: '+f.name+' …');
+    const r=await fetch('/relay/admin/api/files/'+encodeURIComponent(id)+'/download',{headers:hdr()});
+    if(!r.ok){let m='HTTP '+r.status;try{m=(await r.json()).message||m}catch(_){}throw new Error(m)}
+    const blob=await r.blob();const u=URL.createObjectURL(blob);
+    const a=document.createElement('a');a.href=u;a.download=f.name;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(u),60000);say('Na-download: '+f.name);
+  }
+  document.addEventListener('click',e=>{
+    const t=e.target.closest('button');if(!t)return;
+    if(t.dataset.copy){copy(t.dataset.copy);return}
+    if(t.dataset.dl){adminDownload(t.dataset.dl).catch(err=>say(err.message,true));return}
+    if(t.dataset.share){act(()=>api('/relay/admin/api/files/update','POST',{id:t.dataset.share,share:true}),'Naka-public na ang link. I-copy ito sa ibaba ng file.');return}
+    if(t.dataset.unshare){if(!confirm('Itigil ang pag-share? Mamamatay agad ang public link. Kapag binuksan mo ulit, bagong link ang gagawin.'))return;
+      act(()=>api('/relay/admin/api/files/update','POST',{id:t.dataset.unshare,share:false}),'Itinigil na ang pag-share.');return}
+    if(t.dataset.ren){const f=FILES.find(x=>x.id===t.dataset.ren);if(!f)return;
+      const nm=prompt('Bagong pangalan ng file:',f.name);if(nm===null||!nm.trim()||nm.trim()===f.name)return;
+      act(()=>api('/relay/admin/api/files/update','POST',{id:f.id,name:nm.trim()}),'Napalitan ang pangalan.');return}
+    if(t.dataset.del){const f=FILES.find(x=>x.id===t.dataset.del);
+      if(!confirm('Burahin ang "'+(f?f.name:'file')+'"? Mamamatay rin ang public link nito at hindi na ito mababawi.'))return;
+      act(()=>api('/relay/admin/api/files/delete','POST',{id:t.dataset.del}),'Nabura.');return}
+  });
+  document.addEventListener('change',e=>{
+    const t=e.target;
+    if(t.id==='shareNow'){$('expWrap').style.display=t.checked?'':'none';return}
+    if(t.dataset&&t.dataset.exp){
+      if(t.value==='keep')return;
+      const d=Number(t.value);
+      act(()=>api('/relay/admin/api/files/update','POST',{id:t.dataset.exp,expiresDays:d>0?d:null}),d>0?'Na-save ang expiry.':'Wala nang expiry ang link.');
+    }
+  });
+  $('q').addEventListener('input',render);
+  // XHR (hindi fetch) para may tunay na upload progress sa malalaking file.
+  function sendOne(f,onProg){
+    return new Promise((resolve,reject)=>{
+      const x=new XMLHttpRequest();
+      x.open('POST','/relay/admin/api/files/upload');
+      x.setRequestHeader('Content-Type','application/octet-stream');
+      x.setRequestHeader('x-relay-admin-key',$('adminKey').value);
+      x.setRequestHeader('x-filename',encodeURIComponent(f.name));
+      if(f.type)x.setRequestHeader('x-mime',f.type);
+      if($('shareNow').checked){x.setRequestHeader('x-share','1');x.setRequestHeader('x-expires-days',$('upExp').value)}
+      x.upload.onprogress=ev=>{if(ev.lengthComputable)onProg(ev.loaded/ev.total)};
+      x.onerror=()=>reject(new Error('Network error habang nag-a-upload.'));
+      x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch(_){}
+        if(x.status>=200&&x.status<300&&j.success!==false)resolve(j);else reject(new Error(j.message||('HTTP '+x.status)))};
+      x.send(f);
+    });
+  }
+  async function upload(){
+    const fs=Array.from($('files').files);if(!fs.length)return say('Pumili muna ng file.',true);
+    const tooBig=fs.filter(f=>f.size>MAXB);
+    if(tooBig.length)return say(tooBig[0].name+' ay lampas sa '+kb(MAXB)+' na limit.',true);
+    $('uploadBtn').disabled=true;$('barWrap').style.display='';let ok=0;
+    for(let k=0;k<fs.length;k++){const f=fs[k];
+      $('prog').textContent='Ina-upload '+(k+1)+'/'+fs.length+': '+f.name+' ('+kb(f.size)+')';$('bar').style.width='0%';
+      try{await sendOne(f,p=>{$('bar').style.width=Math.round(p*100)+'%'});ok++}catch(e){say(f.name+': '+e.message,true)}}
+    $('prog').textContent='';$('barWrap').style.display='none';$('files').value='';$('uploadBtn').disabled=false;
+    if(ok){say(ok+' file ang na-upload.'+($('shareNow').checked?' Nasa listahan sa ibaba ang public link.':''));await load()}
+  }
+  async function connect(){
+    try{await load();$('uploadBtn').disabled=false;try{sessionStorage.setItem('relayAdminKey',$('adminKey').value)}catch(_){}say('Connected.')}
+    catch(e){if(e.status===401||e.status===403){try{sessionStorage.removeItem('relayAdminKey')}catch(_){}}say(e.message,true)}
+  }
+  $('connectBtn').onclick=connect;$('uploadBtn').onclick=upload;
+  let saved='';try{saved=sessionStorage.getItem('relayAdminKey')||''}catch(_){}
+  if(saved){$('adminKey').value=saved;connect()}
+})();
+</script></main></body></html>
