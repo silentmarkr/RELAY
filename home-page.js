@@ -25,8 +25,8 @@ const { publicBusinessInfo } = require('./public-pricing');
 
 const ASSET_DIR = path.join(__dirname, 'public', 'home-assets');
 const IMG_RE = /\.(png|jpe?g|webp)$/i;
-const MAX_SHOTS = 12;
-const INITIAL_SHOTS = 8;   // tiles shown before the "Show all" button
+const MAX_SHOTS = 60;
+const INITIAL_SHOTS = 12;   // tiles shown before the "Show all" button
 
 function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -144,7 +144,7 @@ function buildPage(info, base, shots) {
         '@graph': [
             Object.assign({ '@type': 'Organization', name, url: base + '/' }, info.email ? { email: info.email } : {}, info.phone ? { telephone: info.phone } : {}),
             Object.assign({ '@type': 'SoftwareApplication', name: 'OmniPOS', applicationCategory: 'BusinessApplication', operatingSystem: 'Android', description: desc, url: base + '/' },
-                shots.length ? { screenshot: shots.map((x) => base + x.src) } : {}),
+                shots.length ? { screenshot: shots.map((x) => Object.assign({ '@type': 'ImageObject', contentUrl: base + x.src, name: x.caption }, x.detail ? { description: x.detail } : {})) } : {}),
             { '@type': 'FAQPage', mainEntity: FAQ.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })) }
         ]
     };
@@ -378,6 +378,64 @@ footer a{color:var(--muted)}
 .lb .pbar i{display:block;height:100%;background:var(--tag);transform-origin:0 50%;transform:scaleX(0)}
 .lb .pbar.run i{animation:pbar var(--dly,4500ms) linear forwards}
 @keyframes pbar{to{transform:scaleX(1)}}
+
+/* App tour workbench: dark panel with search, module index and spec cards (always dark, in light and dark mode) */
+.sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.tour{--t-bg:#060d19;--t-panel:#0b1626;--t-line:#1c2d47;--t-text:#d9e6f8;--t-mut:#8ea3c2;--t-acc:#5fd0ff;position:relative;isolation:isolate;background:var(--t-bg);color:var(--t-text);border:1px solid var(--t-line);border-radius:14px;overflow:hidden}
+.tour:before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background-image:linear-gradient(rgba(95,208,255,.045) 1px,transparent 1px),linear-gradient(90deg,rgba(95,208,255,.045) 1px,transparent 1px);background-size:28px 28px}
+.tour :focus-visible{outline-color:var(--t-acc)}
+.tbar{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--t-line)}
+.gsearch,.gcount{display:none}
+html.js .gsearch{display:flex}
+html.js .gcount{display:block}
+.gsearch{align-items:center;gap:10px;flex:1 1 300px;max-width:480px;min-height:42px;padding:0 12px;background:var(--t-panel);border:1px solid var(--t-line);border-radius:8px;color:var(--t-mut);transition:border-color .2s ease}
+.gsearch:focus-within{border-color:var(--t-acc)}
+.gsearch:focus-within :focus-visible{outline:0}
+.gsearch input{flex:1;min-width:0;border:0;background:transparent;color:var(--t-text);font:14px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:10px 0}
+.gsearch input::placeholder{color:var(--t-mut);opacity:.8}
+.gsearch input::-webkit-search-cancel-button{filter:invert(.8)}
+.gsearch kbd{font:12px ui-monospace,Menlo,Consolas,monospace;color:var(--t-mut);border:1px solid var(--t-line);border-radius:4px;padding:1px 6px}
+.gcount{margin:0;font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--t-mut);font-variant-numeric:tabular-nums}
+.gcount b{color:var(--t-acc);font-weight:700}
+.tbody{display:grid;grid-template-columns:minmax(0,1fr)}
+.tmain{min-width:0;padding:18px}
+html.js .tour .gchips{display:flex;flex-direction:row;gap:6px;margin:0;padding:12px 14px;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--t-line)}
+html.js .tour .gchips::-webkit-scrollbar{display:none}
+.tour .gchip{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;width:auto;text-align:left;font-size:13.5px;font-weight:600;color:var(--t-mut);background:transparent;border:1px solid transparent;border-radius:6px;padding:8px 10px;transition:background-color .15s ease,color .15s ease}
+.tour .gchip span{font:12px ui-monospace,Menlo,Consolas,monospace;opacity:1;color:var(--t-mut);font-variant-numeric:tabular-nums}
+.tour .gchip:hover{background:rgba(95,208,255,.08);border-color:transparent;color:#fff}
+.tour .gchip[aria-pressed=true]{background:rgba(95,208,255,.14);border-color:rgba(95,208,255,.35);color:#fff}
+.tour .gchip[aria-pressed=true] span{color:var(--t-acc)}
+@media(min-width:900px){
+  .tbody.has-idx{grid-template-columns:236px minmax(0,1fr)}
+  html.js .tour .gchips{position:sticky;top:64px;align-self:start;flex-direction:column;gap:2px;max-height:calc(100vh - 84px);overflow-y:auto;padding:14px;border-bottom:0;border-right:1px solid var(--t-line)}
+  .tour .gchip{width:100%}
+}
+.tour .gallery{gap:16px;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--tw,250px)),1fr))}
+.gdens{display:none;border:1px solid var(--t-line);border-radius:8px;overflow:hidden}
+html.js .gdens{display:inline-flex}
+.gdens button{font:600 12px ui-monospace,Menlo,Consolas,monospace;min-width:38px;min-height:40px;padding:0 10px;border:0;border-right:1px solid var(--t-line);background:transparent;color:var(--t-mut);cursor:pointer}
+.gdens button:last-child{border-right:0}
+.gdens button:hover{color:#fff}
+.gdens button[aria-pressed=true]{background:rgba(95,208,255,.14);color:var(--t-acc)}
+.tour .shot{display:flex;flex-direction:column;background:var(--t-panel);border:1px solid var(--t-line);border-radius:10px;overflow:hidden;transition:border-color .2s ease,opacity .7s ease,transform .7s cubic-bezier(.2,.7,.2,1)}
+.tour .shot:hover{border-color:rgba(95,208,255,.55)}
+.shead{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border-bottom:1px solid var(--t-line);font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--t-mut)}
+.stag{color:var(--t-acc);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sspec{flex:none;font-variant-numeric:tabular-nums}
+.tour .shot-media{border:0;border-radius:0;aspect-ratio:4/3;background:#050b15;box-shadow:none}
+.tour .shot-media:hover{transform:none;box-shadow:none;border-color:transparent}
+.tour .shot figcaption{display:block;margin:0;padding:12px 14px 15px;font-size:inherit;font-weight:inherit;color:var(--t-text);border-top:1px solid var(--t-line)}
+.tour .shot figcaption:before{content:none}
+.tour .shot figcaption strong{display:block;font-size:15px;line-height:1.3;letter-spacing:-.01em;color:#fff}
+.sd{margin:6px 0 0;font-size:13.5px;line-height:1.5;color:var(--t-mut);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.gempty{margin:0;padding:48px 12px;text-align:center;color:var(--t-mut)}
+.tour .btn.dark{background:var(--t-acc);color:#04121f}
+.lb .det{flex:0 0 100%;max-width:none;box-sizing:border-box;padding:0 max(16px,calc(50% - 360px));max-height:4.6em;overflow:auto;text-align:center;font-size:13.5px;line-height:1.5;color:#b9c9e2}
+.lb .det:empty{display:none}
+.lb .keys{flex:0 0 100%;text-align:center;font:12px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:#7d92b3}
+@media(hover:none){.lb .keys,.gsearch kbd{display:none}}
+@media(prefers-reduced-motion:reduce){.tour .shot,.gsearch,.tour .gchip{transition:none}}
 .lb :focus-visible{outline-color:var(--tag)}
 @media(max-width:520px){.lb .bar{gap:4px}.lb button{min-width:38px;height:38px;padding:0 8px}.lb .zr{min-width:52px}.lb .film button{width:54px;height:40px}.lb .pv,.lb .nx{width:40px;height:40px;margin-top:-20px}}
 @media(hover:none){.lb .zo,.lb .zi{display:none}}
@@ -453,10 +511,22 @@ html.js .shot:not(.ready) .shot-media{animation:sk 1.5s linear infinite}
 </div></section>
 
 ${shots.length ? `<section id="gallery" class="tab" role="tabpanel"><div class="wrap">
-  <div class="head"><h2>Take a tour of OmniPOS</h2><p>Tap any screen to open the viewer. Zoom in, swipe or use the arrow keys to move around, or press play for a slideshow.</p></div>
-  ${cats.length > 1 ? `<div class="gchips" role="group" aria-label="Filter screens by category"><button type="button" class="gchip" data-f="" aria-pressed="true">All <span>${shots.length}</span></button>${cats.map((c) => `<button type="button" class="gchip" data-f="${esc(c.id)}" aria-pressed="false">${esc(c.label)} <span>${c.n}</span></button>`).join('')}</div>` : ''}
-  <div class="gallery">${shots.map((s, i) => `<figure class="shot${i >= INITIAL_SHOTS ? ' extra' : ''}"${s.cat ? ` data-cat="${esc(s.cat)}"` : ''}><a class="shot-media" href="${esc(s.src)}" style="--bgimg:${esc(cssUrl(s.src))}" aria-label="${esc('View larger: ' + s.caption)}"><span class="dev"><img src="${esc(s.src)}" alt="${esc(s.caption)}" loading="lazy" decoding="async"></span><span class="glow" aria-hidden="true"></span><span class="zoom" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></span></a><figcaption><span>${esc(s.caption)}${s.catLabel ? `<small>${esc(s.catLabel)}</small>` : ''}</span></figcaption></figure>`).join('')}</div>
-  ${shots.length > INITIAL_SHOTS ? `<div class="gal-more"><button type="button" class="btn dark sm" id="galmore">Show all ${shots.length} screens</button></div>` : ''}
+  <div class="head"><h2>Take a tour of OmniPOS</h2><p>${shots.length} real screens from the app${cats.length > 1 ? `, grouped into ${cats.length} modules` : ''}. Filter by module or search by keyword, then open any screen to zoom, pan or play a slideshow.</p></div>
+  <div class="tour">
+    <div class="tbar">
+      <label class="gsearch"><span class="sr">Search screens</span><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input type="search" id="gq" placeholder="Search screens: printer, BIR, stock" autocomplete="off" spellcheck="false"><kbd aria-hidden="true">/</kbd></label>
+      <div class="gdens" role="group" aria-label="Card size"><button type="button" data-d="190" aria-pressed="false" aria-label="Small cards">S</button><button type="button" data-d="250" aria-pressed="true" aria-label="Medium cards">M</button><button type="button" data-d="360" aria-pressed="false" aria-label="Large cards">L</button></div>
+      <p class="gcount" id="gcount" aria-live="polite"><b>${shots.length}</b> screens</p>
+    </div>
+    <div class="tbody${cats.length > 1 ? ' has-idx' : ''}">
+      ${cats.length > 1 ? `<div class="gchips" role="group" aria-label="Filter screens by module"><button type="button" class="gchip" data-f="" aria-pressed="true">All screens <span>${shots.length}</span></button>${cats.map((c) => `<button type="button" class="gchip" data-f="${esc(c.id)}" aria-pressed="false">${esc(c.label)} <span>${c.n}</span></button>`).join('')}</div>` : ''}
+      <div class="tmain">
+        <div class="gallery">${shots.map((s, i) => `<figure class="shot${i >= INITIAL_SHOTS ? ' extra' : ''}"${s.cat ? ` data-cat="${esc(s.cat)}"` : ''} data-q="${esc((s.caption + ' ' + (s.detail || '') + ' ' + (s.catLabel || '')).toLowerCase())}"${s.detail ? ` data-detail="${esc(s.detail)}"` : ''}><div class="shead"><span class="stag">${esc(s.catLabel || 'Screen')}</span><span class="sspec"></span></div><a class="shot-media" href="${esc(s.src)}" style="--bgimg:${esc(cssUrl(s.src))}" aria-label="${esc('View larger: ' + s.caption)}"><span class="dev"><img src="${esc(s.src)}" alt="${esc(s.caption)}" loading="lazy" decoding="async"></span><span class="glow" aria-hidden="true"></span><span class="zoom" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></span></a><figcaption><strong>${esc(s.caption)}</strong>${s.detail ? `<p class="sd">${esc(s.detail)}</p>` : ''}</figcaption></figure>`).join('')}</div>
+        <p class="gempty" id="gempty" hidden>No screens match that search. Clear it or choose All screens.</p>
+        ${shots.length > INITIAL_SHOTS ? `<div class="gal-more"><button type="button" class="btn dark sm" id="galmore">Show all ${shots.length} screens</button></div>` : ''}
+      </div>
+    </div>
+  </div>
 </div></section>` : ''}
 
 <section id="apps" class="tab" role="tabpanel"><div class="wrap">
@@ -490,7 +560,7 @@ ${shots.length ? `<section id="gallery" class="tab" role="tabpanel"><div class="
 </main>
 
 <footer><div class="wrap"><span>© ${year} ${esc(name)}. All rights reserved.</span><nav aria-label="Footer"><a href="/">Home</a><a href="/pricing">Pricing</a><a href="${esc(terms)}">Terms</a><a href="${esc(privacy)}">Privacy</a><a href="${esc(refund)}">Refund policy</a></nav></div></footer>
-${shots.length ? `<div class="lb${shots.length < 2 ? ' one' : ''}" id="lb" role="dialog" aria-modal="true" aria-label="App tour viewer"><div class="bar"><span class="ct" aria-live="polite"></span><button type="button" class="zo" aria-label="Zoom out">−</button><button type="button" class="zr" aria-label="Fit to screen">100%</button><button type="button" class="zi" aria-label="Zoom in">+</button><button type="button" class="pl" aria-pressed="false" aria-label="Start slideshow"><span class="i1"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="currentColor"/></svg></span><span class="i2"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke-width="3"/></svg></span></button><button type="button" class="fs" aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button><button type="button" class="x" aria-label="Close">✕</button></div><div class="stage"><div class="zm"><img alt="" draggable="false"></div><div class="spin" aria-hidden="true"></div><button type="button" class="pv" aria-label="Previous screen">‹</button><button type="button" class="nx" aria-label="Next screen">›</button></div><div class="foot"><div class="cap"></div><a class="orig" target="_blank" rel="noopener">Open original ↗</a></div><div class="film" role="group" aria-label="All screens"></div><div class="pbar" aria-hidden="true"><i></i></div></div>` : ''}
+${shots.length ? `<div class="lb${shots.length < 2 ? ' one' : ''}" id="lb" role="dialog" aria-modal="true" aria-label="App tour viewer"><div class="bar"><span class="ct" aria-live="polite"></span><button type="button" class="zo" aria-label="Zoom out">−</button><button type="button" class="zr" aria-label="Fit to screen">100%</button><button type="button" class="zi" aria-label="Zoom in">+</button><button type="button" class="pl" aria-pressed="false" aria-label="Start slideshow"><span class="i1"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="currentColor"/></svg></span><span class="i2"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke-width="3"/></svg></span></button><button type="button" class="fs" aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button><button type="button" class="x" aria-label="Close">✕</button></div><div class="stage"><div class="zm"><img alt="" draggable="false"></div><div class="spin" aria-hidden="true"></div><button type="button" class="pv" aria-label="Previous screen">‹</button><button type="button" class="nx" aria-label="Next screen">›</button></div><div class="foot"><div class="cap"></div><a class="orig" target="_blank" rel="noopener">Open original ↗</a><div class="det"></div><div class="keys" aria-hidden="true">← → browse · + − 0 zoom · P play · F full screen · Esc close</div></div><div class="film" role="group" aria-label="All screens"></div><div class="pbar" aria-hidden="true"><i></i></div></div>` : ''}
 <script>(function(){
 function hashId(){try{return decodeURIComponent(location.hash.slice(1))}catch(e){return ''}}
 var bar=document.getElementById('tabs');
@@ -569,6 +639,8 @@ if(tiles.length){
         dev.style.setProperty('--ar',ar.toFixed(4));
         t.setAttribute('data-o',ar>1.3334?'w':'t');
         t.setAttribute('data-dev',ar<.75?'phone':(ar>1.6?'web':'tablet'));
+        var sp=t.querySelector('.sspec');
+        if(sp)sp.textContent=w+'x'+h+' '+(ar<.75?'phone':(ar>1.6?'desktop':'tablet'));
       }
       t.classList.add('ready');
     },bad=function(){t.classList.add('fail')};
@@ -602,13 +674,65 @@ if(tiles.length){
   if(gm)gm.addEventListener('click',function(){expand(true)});
   /* Category filter chips (only rendered when the screenshots use two or more categories). */
   var chips=[].slice.call(document.querySelectorAll('.gchip'));
-  var applyFilter=function(f){
-    chips.forEach(function(c){c.setAttribute('aria-pressed',c.getAttribute('data-f')===f?'true':'false')});
-    tiles.forEach(function(t){t.classList.toggle('nf',!!f&&t.getAttribute('data-cat')!==f)});
-    gal.classList.toggle('filtering',!!f);
-    if(gm)gm.parentNode.hidden=!!f||gal.classList.contains('all');
+  var gq=document.getElementById('gq'),gcount=document.getElementById('gcount'),gempty=document.getElementById('gempty');
+  var cf='';
+  /* One filter for both the module chips and the search box. */
+  var syncUrl=function(){
+    try{
+      var u=new URL(location.href),qs=gq?gq.value.trim():'';
+      if(cf)u.searchParams.set('m',cf);else u.searchParams.delete('m');
+      if(qs)u.searchParams.set('q',qs);else u.searchParams.delete('q');
+      history.replaceState(history.state,'',u.pathname+u.search+u.hash);
+    }catch(e){}
+  };
+  var applyFilter=function(f,init){
+    if(typeof f==='string')cf=f;
+    var qv=gq?gq.value.trim().toLowerCase():'';
+    var words=qv?qv.split(' ').filter(Boolean):[];
+    chips.forEach(function(c){c.setAttribute('aria-pressed',c.getAttribute('data-f')===cf?'true':'false')});
+    var shown=0;
+    tiles.forEach(function(t){
+      var hay=t.getAttribute('data-q')||'';
+      var hit=(!cf||t.getAttribute('data-cat')===cf)&&words.every(function(w){return hay.indexOf(w)>-1});
+      t.classList.toggle('nf',!hit);
+      if(hit&&!t.classList.contains('fail'))shown++;
+    });
+    var on=!!cf||words.length>0;
+    gal.classList.toggle('filtering',on);
+    if(gm)gm.parentNode.hidden=on||gal.classList.contains('all');
+    if(gcount)gcount.innerHTML='<b>'+shown+'</b>'+(on?' of '+tiles.length:'')+' screens';
+    if(gempty)gempty.hidden=shown>0;
+    if(!init)syncUrl();
   };
   chips.forEach(function(c){c.addEventListener('click',function(){applyFilter(c.getAttribute('data-f'))})});
+  /* Shareable state: ?m=module&q=search is restored on load and kept in sync, so a filtered view can be sent as a link. */
+  try{
+    var sp=new URLSearchParams(location.search),m0=sp.get('m')||'',q0=sp.get('q')||'';
+    if(gq&&q0)gq.value=q0.slice(0,60);
+    if(m0&&chips.some(function(c){return c.getAttribute('data-f')===m0}))cf=m0;
+    if(cf||q0)applyFilter(cf,true);
+  }catch(e){}
+  /* Card size (S / M / L), remembered in this browser. */
+  var dens=[].slice.call(document.querySelectorAll('.gdens button'));
+  var setDens=function(v,save){
+    gal.style.setProperty('--tw',v+'px');
+    dens.forEach(function(b){b.setAttribute('aria-pressed',b.getAttribute('data-d')===String(v)?'true':'false')});
+    if(save){try{localStorage.setItem('omni_tour_d',String(v))}catch(e){}}
+  };
+  dens.forEach(function(b){b.addEventListener('click',function(){setDens(b.getAttribute('data-d'),true)})});
+  try{var d0=localStorage.getItem('omni_tour_d');if(d0&&dens.some(function(b){return b.getAttribute('data-d')===d0}))setDens(d0,false)}catch(e){}
+  if(gq){
+    gq.addEventListener('input',function(){applyFilter()});
+    gq.addEventListener('keydown',function(e){if(e.key==='Escape'&&gq.value){e.preventDefault();gq.value='';applyFilter()}});
+    document.addEventListener('keydown',function(e){
+      if(e.key!=='/'||e.ctrlKey||e.metaKey||e.altKey)return;
+      var a=document.activeElement,tg=a&&a.tagName;
+      if(tg==='INPUT'||tg==='TEXTAREA'||tg==='SELECT')return;
+      var sec=document.getElementById('gallery'),lbx=document.getElementById('lb');
+      if(!sec||!sec.classList.contains('active')||(lbx&&lbx.classList.contains('open')))return;
+      e.preventDefault();gq.focus();
+    });
+  }
   if(window.matchMedia&&window.matchMedia('(hover: hover)').matches){
     gal.addEventListener('pointermove',function(e){
       if(e.pointerType==='touch')return;
@@ -634,7 +758,7 @@ if(tiles.length){
     var big=lb.querySelector('.zm img'),zm=lb.querySelector('.zm'),stage=lb.querySelector('.stage'),cap=lb.querySelector('.cap'),ct=lb.querySelector('.ct'),orig=lb.querySelector('.orig');
     var xb=lb.querySelector('.x'),pv=lb.querySelector('.pv'),nx=lb.querySelector('.nx');
     var zo=lb.querySelector('.zo'),zi=lb.querySelector('.zi'),zr=lb.querySelector('.zr'),pl=lb.querySelector('.pl'),fsb=lb.querySelector('.fs');
-    var film=lb.querySelector('.film'),pbar=lb.querySelector('.pbar');
+    var film=lb.querySelector('.film'),pbar=lb.querySelector('.pbar'),det=lb.querySelector('.det');
     var bgEls=[].slice.call(document.querySelectorAll('.top,header.hero,nav.tabs,main,footer'));
     var at=0,last=null,token=0,pushed=false,closing=0;
     var S=1,TX=0,TY=0,MAXZ=5,playing=false,ptimer=0,DELAY=4500;
@@ -687,7 +811,7 @@ if(tiles.length){
       live().forEach(function(t,i){
         var im=t.querySelector('img'),b=document.createElement('button'),th=new Image();
         b.type='button';b.tabIndex=-1;b.setAttribute('aria-label',im.alt);
-        th.alt='';th.decoding='async';th.draggable=false;th.src=im.currentSrc||im.src;
+        th.alt='';th.decoding='async';th.loading='lazy';th.draggable=false;th.src=im.currentSrc||im.src;
         b.appendChild(th);
         b.addEventListener('click',function(){if(i!==at)showShot(i,i>at?1:-1,null)});
         film.appendChild(b);
@@ -719,10 +843,10 @@ if(tiles.length){
       var list=live(),n=list.length;if(!n)return;
       at=((i%n)+n)%n;
       if(list[at].classList.contains('extra')&&!gal.classList.contains('filtering'))expand(false);
-      var im=list[at].querySelector('img'),link=list[at].querySelector('a'),tg=list[at].querySelector('figcaption small');
+      var im=list[at].querySelector('img'),link=list[at].querySelector('a'),tg=list[at].querySelector('.stag');
       var t=++token,fired=false;
       resetZoom(false);clearTimer();
-      cap.textContent=im.alt;ct.textContent=(at+1)+' / '+n+(tg?' · '+tg.textContent:'');
+      cap.textContent=im.alt;det.textContent=list[at].getAttribute('data-detail')||'';ct.textContent=(at+1)+' / '+n+(tg?' · '+tg.textContent:'');
       lb.classList.toggle('one',n<2);
       if(n<2&&playing)setPlay(false);
       if(link)orig.href=link.getAttribute('href');
@@ -921,7 +1045,7 @@ function register(app, opts = {}) {
             let shots = [];
             try { shots = (await dbShots(loadGallery)).concat(listScreenshots()).slice(0, MAX_SHOTS); } catch (e) { shots = []; }
             // Google image sitemap: the homepage gallery images, so they can show up in image search.
-            const imgXml = shots.map((x) => `<image:image><image:loc>${esc(base + x.src)}</image:loc><image:title>${esc(x.caption)}</image:title></image:image>`).join('');
+            const imgXml = shots.map((x) => `<image:image><image:loc>${esc(base + x.src)}</image:loc>${x.detail ? `<image:caption>${esc(x.detail)}</image:caption>` : ''}<image:title>${esc(x.caption)}</image:title></image:image>`).join('');
             res.set('Cache-Control', 'public, max-age=3600');
             res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n${urls.map((u) => `  <url><loc>${esc(base + u)}</loc>${u === '/' ? imgXml : ''}</url>`).join('\n')}\n</urlset>\n`);
         } catch (err) {
