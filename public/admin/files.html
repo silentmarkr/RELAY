@@ -33,6 +33,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .share .lnk{display:flex;gap:6px;align-items:center;margin:4px 0}
 .share .lnk .mono{flex:1;min-width:0}
 .share .lnk button{padding:4px 10px;flex:0 0 auto}
+.lnk{display:flex;gap:6px;align-items:center}.lnk .mono{flex:1;min-width:0}.lnk button{padding:4px 10px;flex:0 0 auto}
 .bar{height:8px;background:#0a0f1c;border:1px solid var(--line);border-radius:999px;overflow:hidden;margin-top:6px}
 .bar>i{display:block;height:100%;width:0;background:var(--accent)}
 </style><link rel="stylesheet" href="admin-ui.css">
@@ -41,7 +42,11 @@ button:disabled{opacity:.5;cursor:not-allowed}
 <body><main>
 <p><a href="index.html#system">← RELAY Admin</a></p>
 <h1>📁 Files</h1>
-<div class="warn">Anumang file (ZIP, APK, Excel, CSV, PDF, atbp.) ay naka-save sa <b>database</b> (hindi sa disk), kaya hindi nawawala kapag nag-deploy ang Render. Hanggang <b><span id="maxmb">100</span> MB</b> bawat file. Puwede mo itong i-download dito sa admin, o i-share bilang <b>public download link</b> na hindi na nangangailangan ng login.</div>
+<div class="warn">Anumang file (ZIP, APK, Excel, CSV, PDF, atbp.) ay naka-save sa <b>database</b> (hindi sa disk), kaya hindi nawawala kapag nag-deploy ang Render. Hanggang <b><span id="maxmb">100</span> MB</b> bawat file. Puwede mo itong i-download dito sa admin, o i-share bilang <b>public download link</b> na hindi na nangangailangan ng login. Kung gusto mo ng <b>isang pampublikong page</b> na listahan ng mga download, i-<b>Ilista sa Public Files</b> ang file.</div>
+
+<section class="card"><h2>📚 Public Files page</h2>
+<p class="small">Puwedeng buksan ng kahit sino, sa kahit anong computer, nang walang login. Lalabas dito ang lahat ng file na naka-<b>Ilista sa Public Files</b>.</p>
+<div class="lnk"><span class="mono" id="pubUrl"></span><button id="pubCopy">📋 Copy</button><button id="pubOpen">↗ Buksan</button></div></section>
 
 <section class="card"><h2>Admin authentication</h2>
 <label class="field">RELAY admin key<input id="adminKey" type="password" autocomplete="current-password" placeholder="Enter ADMIN_KEY"></label>
@@ -52,6 +57,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 <section class="card"><h2>Mag-upload</h2>
 <label class="field">Pumili ng file (puwedeng marami, kahit anong uri)<input id="files" type="file" multiple></label>
 <label class="chk"><input type="checkbox" id="shareNow"> I-share agad bilang <b>public download link</b></label>
+<label class="chk"><input type="checkbox" id="listNow"> 📚 Ilista agad sa <b>Public Files</b> page (kasama na ang public link)</label>
 <label class="field" id="expWrap" style="display:none">Mag-expire ang link pagkalipas ng
 <select id="upExp"><option value="0">Hindi mag-e-expire</option><option value="1">1 araw</option><option value="7">7 araw</option><option value="30">30 araw</option><option value="90">90 araw</option></select></label>
 <button id="uploadBtn" class="primary" disabled style="margin-top:10px">⬆️ I-upload</button>
@@ -79,11 +85,14 @@ button:disabled{opacity:.5;cursor:not-allowed}
     if(e==='pdf')return'📕';if(['doc','docx','txt','md'].includes(e))return'📄';if(['png','jpg','jpeg','gif','webp'].includes(e))return'🖼️';
     if(['mp4','mov','mkv','webm'].includes(e))return'🎞️';if(['mp3','wav','m4a'].includes(e))return'🎵';return'📁'};
   let FILES=[],MAXB=100*1048576,QUOTA=0;
+  const pubUrl=()=>location.origin+'/publicfiles';
+  $('pubUrl').textContent=pubUrl();
   function expText(f){
     if(f.shareExpired)return'<span class="badge exp">Expired na ang link</span>';
     if(!f.shareEnabled)return'';
-    if(!f.shareExpiresAt)return'<span class="badge live">Public · walang expiry</span>';
-    return'<span class="badge live">Public · hanggang '+new Date(f.shareExpiresAt).toLocaleDateString()+'</span>';
+    const listed=f.publicListed?' <span class="badge live">📚 Nasa Public Files</span>':'';
+    if(!f.shareExpiresAt)return'<span class="badge live">Public · walang expiry</span>'+listed;
+    return'<span class="badge live">Public · hanggang '+new Date(f.shareExpiresAt).toLocaleDateString()+'</span>'+listed;
   }
   function expSelect(f){
     return '<select data-exp="'+esc(f.id)+'" aria-label="Expiry"><option value="0">Walang expiry</option><option value="1">1 araw mula ngayon</option><option value="7">7 araw mula ngayon</option><option value="30">30 araw mula ngayon</option><option value="90">90 araw mula ngayon</option></select>';
@@ -99,6 +108,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
       +'<div class="small mono" title="SHA-256">'+esc(f.sha256)+'</div>'
       +'<div class="ctl"><button data-dl="'+esc(f.id)+'">⬇️ Download</button>'
       +(f.shareEnabled?'':'<button class="on" data-share="'+esc(f.id)+'">🔗 I-share bilang public link</button>')
+      +(f.shareExpired?'':(f.publicListed?'<button data-unlist="'+esc(f.id)+'">📚 Alisin sa Public Files</button>':'<button class="on" data-list="'+esc(f.id)+'">📚 Ilista sa Public Files</button>'))
       +'<button data-ren="'+esc(f.id)+'">✏️ Palitan ang pangalan</button><button class="danger" data-del="'+esc(f.id)+'">🗑</button></div>'+share+'</div>';
   }
   function render(){
@@ -134,18 +144,22 @@ button:disabled{opacity:.5;cursor:not-allowed}
     if(t.dataset.copy){copy(t.dataset.copy);return}
     if(t.dataset.dl){adminDownload(t.dataset.dl).catch(err=>say(err.message,true));return}
     if(t.dataset.share){act(()=>api('/relay/admin/api/files/update','POST',{id:t.dataset.share,share:true}),'Naka-public na ang link. I-copy ito sa ibaba ng file.');return}
-    if(t.dataset.unshare){if(!confirm('Itigil ang pag-share? Mamamatay agad ang public link. Kapag binuksan mo ulit, bagong link ang gagawin.'))return;
+    if(t.id==='pubCopy'){copy(pubUrl());return}
+    if(t.id==='pubOpen'){window.open(pubUrl(),'_blank','noopener');return}
+    if(t.dataset.list){act(()=>api('/relay/admin/api/files/update','POST',{id:t.dataset.list,listed:true}),'Nakalista na sa Public Files page.');return}
+    if(t.dataset.unlist){act(()=>api('/relay/admin/api/files/update','POST',{id:t.dataset.unlist,listed:false}),'Inalis sa Public Files page. Buhay pa rin ang public link ng file.');return}
+    if(t.dataset.unshare){if(!confirm('Itigil ang pag-share? Mamamatay agad ang public link at aalis din ito sa Public Files page. Kapag binuksan mo ulit, bagong link ang gagawin.'))return;
       act(()=>api('/relay/admin/api/files/update','POST',{id:t.dataset.unshare,share:false}),'Itinigil na ang pag-share.');return}
     if(t.dataset.ren){const f=FILES.find(x=>x.id===t.dataset.ren);if(!f)return;
       const nm=prompt('Bagong pangalan ng file:',f.name);if(nm===null||!nm.trim()||nm.trim()===f.name)return;
       act(()=>api('/relay/admin/api/files/update','POST',{id:f.id,name:nm.trim()}),'Napalitan ang pangalan.');return}
     if(t.dataset.del){const f=FILES.find(x=>x.id===t.dataset.del);
-      if(!confirm('Burahin ang "'+(f?f.name:'file')+'"? Mamamatay rin ang public link nito at hindi na ito mababawi.'))return;
+      if(!confirm('Burahin ang "'+(f?f.name:'file')+'"? Mamamatay rin ang public link nito, aalis ito sa Public Files page, at hindi na ito mababawi.'))return;
       act(()=>api('/relay/admin/api/files/delete','POST',{id:t.dataset.del}),'Nabura.');return}
   });
   document.addEventListener('change',e=>{
     const t=e.target;
-    if(t.id==='shareNow'){$('expWrap').style.display=t.checked?'':'none';return}
+    if(t.id==='shareNow'||t.id==='listNow'){$('expWrap').style.display=($('shareNow').checked||$('listNow').checked)?'':'none';return}
     if(t.dataset&&t.dataset.exp){
       if(t.value==='keep')return;
       const d=Number(t.value);
@@ -162,7 +176,8 @@ button:disabled{opacity:.5;cursor:not-allowed}
       x.setRequestHeader('x-relay-admin-key',$('adminKey').value);
       x.setRequestHeader('x-filename',encodeURIComponent(f.name));
       if(f.type)x.setRequestHeader('x-mime',f.type);
-      if($('shareNow').checked){x.setRequestHeader('x-share','1');x.setRequestHeader('x-expires-days',$('upExp').value)}
+      if($('listNow').checked)x.setRequestHeader('x-listed','1');
+      if($('shareNow').checked||$('listNow').checked){x.setRequestHeader('x-share','1');x.setRequestHeader('x-expires-days',$('upExp').value)}
       x.upload.onprogress=ev=>{if(ev.lengthComputable)onProg(ev.loaded/ev.total)};
       x.onerror=()=>reject(new Error('Network error habang nag-a-upload.'));
       x.onload=()=>{let j={};try{j=JSON.parse(x.responseText)}catch(_){}
@@ -179,7 +194,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
       $('prog').textContent='Ina-upload '+(k+1)+'/'+fs.length+': '+f.name+' ('+kb(f.size)+')';$('bar').style.width='0%';
       try{await sendOne(f,p=>{$('bar').style.width=Math.round(p*100)+'%'});ok++}catch(e){say(f.name+': '+e.message,true)}}
     $('prog').textContent='';$('barWrap').style.display='none';$('files').value='';$('uploadBtn').disabled=false;
-    if(ok){say(ok+' file ang na-upload.'+($('shareNow').checked?' Nasa listahan sa ibaba ang public link.':''));await load()}
+    if(ok){say(ok+' file ang na-upload.'+($('listNow').checked?' Nakalista na sila sa Public Files page.':($('shareNow').checked?' Nasa listahan sa ibaba ang public link.':'')));await load()}
   }
   async function connect(){
     try{await load();$('uploadBtn').disabled=false;try{sessionStorage.setItem('relayAdminKey',$('adminKey').value)}catch(_){}say('Connected.')}

@@ -14,6 +14,10 @@
 //     GET  /relay/f/<token>            page na may Download button
 //     GET  /relay/f/<token>/download   diretsong download
 //
+//   PUBLIC FILES PAGE (walang login) — listahan ng lahat ng file na naka-"Ilista sa Public Files":
+//     GET  /publicfiles                (alias: /public-files, /public files, /public_files -> redirect sa /publicfiles)
+//     Ang file ay lalabas dito LANG kung naka-share (live ang link) AT naka-ilista. Update: { id, listed: true/false }.
+//
 // Kapag pinatay ang share, namamatay agad ang link. Kapag binuksan ulit, BAGONG token (bagong link) ang gagawin.
 // Laging "attachment" ang public download (may nosniff at sandbox CSP), kaya hindi kailanman nagre-render ng HTML
 // mula sa upload sa loob ng RELAY origin.
@@ -24,6 +28,7 @@ const FILE_ID_RE = /^[0-9a-f]{24}$/;
 const TOKEN_RE = /^[0-9a-f]{32}$/;
 const UNSAFE_MIME_RE = /(html|xhtml|xml|svg|javascript|ecmascript)/i;
 const EXPIRY_CHOICES = [1, 7, 30, 90];
+const COLS = 'id, name, mime, size, sha256, share_enabled, share_token, share_expires_at, public_listed, downloads, last_download_at, created_at';
 
 function esc(t) {
     return String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -78,6 +83,7 @@ function register(app, deps) {
                 downloads INTEGER NOT NULL DEFAULT 0,
                 last_download_at TIMESTAMPTZ,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT now())`, [])
+                .then(() => queryWithRetry(pool, 'ALTER TABLE relay_files ADD COLUMN IF NOT EXISTS public_listed BOOLEAN NOT NULL DEFAULT FALSE', []))
                 .then(() => queryWithRetry(pool, 'CREATE UNIQUE INDEX IF NOT EXISTS relay_files_share_token_idx ON relay_files (share_token) WHERE share_token IS NOT NULL', []))
                 .then(() => true)
                 .catch((e) => { schemaReady = null; throw e; });
@@ -107,6 +113,7 @@ function register(app, deps) {
             shareEnabled: !!r.share_enabled,
             shareExpiresAt: expiresAt ? expiresAt.toISOString() : null,
             shareExpired: expired,
+            publicListed: !!(live && r.public_listed),
             shareUrl: live ? `${base}/relay/f/${r.share_token}` : null,
             directUrl: live ? `${base}/relay/f/${r.share_token}/download` : null
         };
@@ -119,8 +126,7 @@ function register(app, deps) {
     app.get('/relay/admin/api/files', requireAdminKey, async (req, res) => {
         try {
             if (!(await ensureSchema())) return res.json({ success: true, files: [], noDatabase: true, maxBytes: MAX_BYTES });
-            const r = await queryWithRetry(getPool(), `SELECT id, name, mime, size, sha256, share_enabled, share_token, share_expires_at,
-                downloads, last_download_at, created_at FROM relay_files ORDER BY created_at DESC LIMIT 1000`, []);
+            const r = await queryWithRetry(getPool(), `SELECT ${COLS} FROM relay_files ORDER BY created_at DESC LIMIT 1000`, []);
             res.set('Cache-Control', 'no-store');
             res.json({
                 success: true,
@@ -157,15 +163,15 @@ function register(app, deps) {
                 const mime = cleanMime(req.headers['x-mime']);
                 const id = crypto.randomBytes(12).toString('hex');
                 const sha256 = crypto.createHash('sha256').update(buf).digest('hex');
-                const share = String(req.headers['x-share'] || '') === '1';
+                const listed = String(req.headers['x-listed'] || '') === '1'; // ilista sa Public Files page (kasama na ang share)
+                const share = listed || String(req.headers['x-share'] || '') === '1';
                 const token = share ? crypto.randomBytes(16).toString('hex') : null;
                 const expires = share ? expiryFromDays(req.headers['x-expires-days']) : null;
                 await queryWithRetry(getPool(),
-                    `INSERT INTO relay_files (id, name, mime, size, sha256, data, share_enabled, share_token, share_expires_at)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-                    [id, name, mime, buf.length, sha256, buf, share, token, expires]);
-                const row = await queryWithRetry(getPool(), `SELECT id, name, mime, size, sha256, share_enabled, share_token, share_expires_at,
-                    downloads, last_download_at, created_at FROM relay_files WHERE id = $1`, [id]);
+                    `INSERT INTO relay_files (id, name, mime, size, sha256, data, share_enabled, share_token, share_expires_at, public_listed)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+                    [id, name, mime, buf.length, sha256, buf, share, token, expires, listed]);
+                const row = await queryWithRetry(getPool(), `SELECT ${COLS} FROM relay_files WHERE id = $1`, [id]);
                 console.log(`📁 File uploaded: ${name} (${buf.length} bytes)`);
                 res.set('Cache-Control', 'no-store');
                 res.json({ success: true, file: mapRow(req, row.rows[0]) });
@@ -190,9 +196,14 @@ function register(app, deps) {
                 add('name', nm);
             }
             const hasShare = Object.prototype.hasOwnProperty.call(body, 'share');
-            if (hasShare) {
-                if (typeof body.share !== 'boolean') return res.status(400).json({ success: false, message: 'share must be true or false.' });
-                if (body.share) {
+            const hasListed = Object.prototype.hasOwnProperty.call(body, 'listed');
+            if (hasShare && typeof body.share !== 'boolean') return res.status(400).json({ success: false, message: 'share must be true or false.' });
+            if (hasListed && typeof body.listed !== 'boolean') return res.status(400).json({ success: false, message: 'listed must be true or false.' });
+            if (hasShare && !body.share && hasListed && body.listed) return res.status(400).json({ success: false, message: 'A file cannot be listed publicly while sharing is off.' });
+            // Ang pag-lista sa Public Files ay otomatikong nagbubukas ng share (kailangan ng token para sa download link).
+            const shareOn = hasShare ? body.share : (hasListed && body.listed ? true : null);
+            if (shareOn !== null) {
+                if (shareOn) {
                     // Bagong token sa bawat pagbubukas ng share, para ang lumang (na-revoke) link ay hindi na mabuhay ulit.
                     const newlyOn = !cur.rows[0].share_enabled || !cur.rows[0].share_token;
                     if (newlyOn) add('share_token', crypto.randomBytes(16).toString('hex'));
@@ -202,20 +213,21 @@ function register(app, deps) {
                     add('share_enabled', false);
                     add('share_token', null);
                     add('share_expires_at', null);
+                    if (!hasListed) add('public_listed', false); // patay ang share = wala na rin sa Public Files
                 }
             }
+            if (hasListed) add('public_listed', body.listed);
             if (Object.prototype.hasOwnProperty.call(body, 'expiresDays')) {
-                if (!hasShare && !cur.rows[0].share_enabled) return res.status(400).json({ success: false, message: 'Turn on sharing first.' });
+                if (shareOn !== true && !cur.rows[0].share_enabled) return res.status(400).json({ success: false, message: 'Turn on sharing first.' });
                 const d = body.expiresDays;
                 if (d !== null && d !== 0 && !(Number.isFinite(Number(d)) && Number(d) > 0 && Number(d) <= 365)) {
                     return res.status(400).json({ success: false, message: 'The expiry must be between 1 and 365 days, or none.' });
                 }
-                if (!(hasShare && body.share === false)) add('share_expires_at', expiryFromDays(d));
+                if (shareOn !== false) add('share_expires_at', expiryFromDays(d));
             }
             if (!sets.length) return res.status(400).json({ success: false, message: 'Nothing to update.' });
             await queryWithRetry(getPool(), `UPDATE relay_files SET ${sets.join(', ')} WHERE id = $1`, params);
-            const row = await queryWithRetry(getPool(), `SELECT id, name, mime, size, sha256, share_enabled, share_token, share_expires_at,
-                downloads, last_download_at, created_at FROM relay_files WHERE id = $1`, [id]);
+            const row = await queryWithRetry(getPool(), `SELECT ${COLS} FROM relay_files WHERE id = $1`, [id]);
             res.set('Cache-Control', 'no-store');
             res.json({ success: true, file: mapRow(req, row.rows[0]) });
         } catch (err) { res.status(500).json({ success: false, message: err.message }); }
@@ -297,6 +309,72 @@ details{text-align:left;margin-top:14px;color:#9aabc9;font-size:.8rem}.mono{font
             if (!f) return res.status(404).type('text/plain').send('This download link is invalid, has expired, or was turned off.');
             return await sendFile(res, req, f, true);
         } catch (err) { if (!res.headersSent) res.status(500).type('text/plain').send('Could not download right now.'); }
+    });
+
+    // ---------- PUBLIC FILES PAGE (/publicfiles) ----------
+    // Listahan ng lahat ng file na naka-"Ilista sa Public Files" at buhay pa ang share (hindi expired, hindi pinatay).
+    // Ang Download button ay diretso sa /relay/f/<token>/download, kaya pareho ang bilang ng download at proteksyon.
+    function listPage(items, noDb) {
+        const rows = items.map((f) => {
+            const dl = `/relay/f/${esc(f.share_token)}/download`;
+            return `<li class="item" data-name="${esc(String(f.name).toLowerCase())}">
+<div class="info"><div class="nm">${esc(fileIcon(f.name))} ${esc(f.name)}</div>
+<div class="meta">${esc(sizeText(f.size))} · ${esc(new Date(f.created_at).toISOString().slice(0, 10))}${Number(f.downloads) > 0 ? ' · ' + esc(String(Number(f.downloads))) + (Number(f.downloads) === 1 ? ' download' : ' downloads') : ''}</div></div>
+<a class="btn" href="${dl}" download="${esc(f.name)}">⬇️ Download</a></li>`;
+        }).join('\n');
+        const body = noDb
+            ? '<p class="empty">The file list is not available right now. Please try again later.</p>'
+            : (items.length ? `<input id="q" class="q" type="search" placeholder="Search files…" aria-label="Search files"><ul class="list" id="list">${rows}</ul><p class="empty" id="none" hidden>No files match your search.</p>`
+                : '<p class="empty">There are no public files yet.</p>');
+        return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="color-scheme" content="dark light">
+<title>Public Files</title>
+<style>
+:root{color-scheme:dark light;--bg:#05070d;--card:#101625;--line:#26334f;--text:#eafcff;--muted:#9aabc9;--accent:#22e5ff;--on-accent:#04222a;--field:#0a0f1c}
+@media (prefers-color-scheme:light){:root{--bg:#f3f6fb;--card:#ffffff;--line:#d3dcea;--text:#0f1a2e;--muted:#52627d;--accent:#0a7f98;--on-accent:#ffffff;--field:#f3f6fb}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:18px}
+main{max-width:720px;margin:0 auto}h1{font-size:1.4rem;margin:.4rem 0 .2rem}.sub{color:var(--muted);font-size:.9rem;margin:0 0 14px}
+.q{width:100%;background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:11px 12px;font:inherit;margin-bottom:12px}
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.item{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.item[hidden]{display:none}.info{min-width:0;flex:1}.nm{font-weight:700;word-break:break-word}.meta{color:var(--muted);font-size:.82rem}
+.btn{flex:0 0 auto;background:var(--accent);color:var(--on-accent);font-weight:700;text-decoration:none;padding:10px 14px;border-radius:10px;white-space:nowrap}
+.empty{color:var(--muted);text-align:center;padding:26px 0}
+@media (max-width:420px){.item{flex-direction:column;align-items:stretch}.btn{text-align:center}}
+</style></head>
+<body><main><h1>📁 Public Files</h1><p class="sub">Free to download. No login needed.</p>
+${body}
+</main>
+<script>(function(){var q=document.getElementById('q');if(!q)return;var items=Array.prototype.slice.call(document.querySelectorAll('.item')),none=document.getElementById('none');
+q.addEventListener('input',function(){var t=q.value.trim().toLowerCase(),shown=0;items.forEach(function(el){var ok=!t||el.getAttribute('data-name').indexOf(t)!==-1;el.hidden=!ok;if(ok)shown++});if(none)none.hidden=shown>0})})();</script>
+</body></html>`;
+    }
+    function fileIcon(name) {
+        const e = (String(name).split('.').pop() || '').toLowerCase();
+        if (['zip', 'rar', '7z', 'gz', 'tar'].includes(e)) return '🗜️';
+        if (e === 'apk') return '📲';
+        if (['xls', 'xlsx', 'csv', 'ods'].includes(e)) return '📊';
+        if (e === 'pdf') return '📕';
+        if (['doc', 'docx', 'txt', 'md'].includes(e)) return '📄';
+        if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(e)) return '🖼️';
+        if (['mp4', 'mov', 'mkv', 'webm'].includes(e)) return '🎞️';
+        if (['mp3', 'wav', 'm4a'].includes(e)) return '🎵';
+        return '📄';
+    }
+    app.get('/publicfiles', rateLimit('file-share-public-list', 240, 60 * 60 * 1000), async (req, res) => {
+        res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
+        try {
+            if (!(await ensureSchema())) return res.type('html').send(listPage([], true));
+            const r = await queryWithRetry(getPool(), `SELECT name, size, share_token, downloads, created_at FROM relay_files
+                WHERE share_enabled = TRUE AND public_listed = TRUE AND share_token IS NOT NULL
+                  AND (share_expires_at IS NULL OR share_expires_at > now())
+                ORDER BY created_at DESC LIMIT 500`, []);
+            res.type('html').send(listPage(r.rows, false));
+        } catch (err) { res.status(500).type('html').send(listPage([], true)); }
+    });
+    // Mga alias para hindi pumalya kung iba ang pagkakasulat ng link (hal. "public files" may space).
+    app.get(/^\/public(?:-|_|%20|\+)?files\/?$/i, (req, res, next) => {
+        if (/^\/publicfiles\/?$/.test(req.path)) return next();
+        return res.redirect(302, '/publicfiles');
     });
 }
 
