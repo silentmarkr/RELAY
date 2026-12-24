@@ -27,7 +27,9 @@ const FEATURE_INFO = {
     ai_assistant: 'OmniPOS AI Assistant for questions about your store, sales and inventory.',
     remote_operations: 'Remote operations and staff attendance.',
     marketplace_hub: 'Shopee, Lazada and TikTok Shop: order sync, stock/price sync and shipping labels.',
-    self_order_kiosk: 'OMNIKiosk self-order kiosk app and counter screen.'
+    self_order_kiosk: 'OMNIKiosk self-order kiosk app and counter screen.',
+    restaurant_pos: 'Restaurant POS: live floor plan, seat and course ordering, kitchen fire/hold, split bill and service charge.',
+    cafe_pos: 'Caf\u00e9 POS: express ordering, drink customizer (size, milk, shots, syrup), queue numbers, barista bar and loyalty.'
 };
 const CLOUD_TIER_ORDER = ['basic', 'standard', 'pro'];
 

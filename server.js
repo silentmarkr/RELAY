@@ -1914,7 +1914,9 @@ const FEATURE_CATALOG_BASE = {
     cloud_backup: { name: 'Cloud Backup (Postgres)', price: null, category: 'module', isSubscription: true },
     remote_operations: { name: 'Remote Operations & Attendance', price: null, category: 'module', isSubscription: true },
     marketplace_hub: { name: 'Marketplace Hub (Shopee, Lazada & TikTok Shop)', price: null, category: 'module', isSubscription: true },
-    self_order_kiosk: { name: 'Self-Order Kiosk (OMNIKiosk)', price: null, category: 'module', isSubscription: true }
+    self_order_kiosk: { name: 'Self-Order Kiosk (OMNIKiosk)', price: null, category: 'module', isSubscription: true },
+    restaurant_pos: { name: 'Restaurant POS (Full-Service)', price: null, category: 'module', isSubscription: true },
+    cafe_pos: { name: 'Café POS (Coffee Shop / Quick-Service)', price: null, category: 'module', isSubscription: true }
 };
 const CLOUD_BACKUP_PLANS_BASE = {
     // AYOS: idinagdag ang autoBackupIntervalMs bilang bahagi ng plan config
@@ -3939,7 +3941,7 @@ async function creditClaimedPurchase(purchase) {
         throw err;
     }
 }
-const MODULE_SUBSCRIPTION_FEATURE_IDS = ['rbac_management', 'multi_branch', 'ai_assistant', 'remote_operations', 'marketplace_hub', 'self_order_kiosk'];
+const MODULE_SUBSCRIPTION_FEATURE_IDS = ['rbac_management', 'multi_branch', 'ai_assistant', 'remote_operations', 'marketplace_hub', 'self_order_kiosk', 'restaurant_pos', 'cafe_pos'];
 function isModuleSubscriptionFeature(featureId) {
     return MODULE_SUBSCRIPTION_FEATURE_IDS.includes(featureId);
 }
@@ -3994,6 +3996,20 @@ const MODULE_SUBSCRIPTION_PLANS_BASE = {
         id: 'self_order_kiosk',
         name: 'Self-Order Kiosk (OMNIKiosk)',
         price: { monthly: 299, yearly: 2990 }
+    },
+    // Restaurant POS (full-service): floor plan with live tables, seat/course ordering, kitchen fire/hold, split bill, service charge.
+    // Subscription (hindi one-time): tuloy-tuloy ang bagong feature/maintenance, at hindi ito dapat mapasama sa Pro bundle.
+    // Editable sa admin panel (Pricing > Module subscriptions). Yearly = 10 buwan (2 buwan libre).
+    restaurant_pos: {
+        id: 'restaurant_pos',
+        name: 'Restaurant POS (Full-Service)',
+        price: { monthly: 349, yearly: 3490 }
+    },
+    // Café POS (quick-service): express ordering, drink customizer (size/milk/shots/syrup), queue numbers, barista bar, loyalty.
+    cafe_pos: {
+        id: 'cafe_pos',
+        name: 'Café POS (Coffee Shop / Quick-Service)',
+        price: { monthly: 249, yearly: 2490 }
     }
 };
 const MODULE_SUBSCRIPTION_BILLING_DAYS = { monthly: 30, yearly: 365 };
@@ -7332,7 +7348,7 @@ app.get('/relay/admin/api/pricing/module-subscriptions', requireAdminKey, (req, 
 app.post('/relay/admin/api/pricing/module-subscriptions', requireAdminKey, (req, res) => {
     const { featureId, name, monthly, yearly } = req.body || {};
     if (!featureId || !MODULE_SUBSCRIPTION_PLANS_BASE[featureId]) {
-        return res.status(400).json({ success: false, message: 'Invalid or missing featureId (a module subscription: rbac_management/multi_branch/ai_assistant/remote_operations/marketplace_hub/self_order_kiosk).' });
+        return res.status(400).json({ success: false, message: 'Invalid or missing featureId (a module subscription: rbac_management/multi_branch/ai_assistant/remote_operations/marketplace_hub/self_order_kiosk/restaurant_pos/cafe_pos).' });
     }
     if (monthly !== undefined && (typeof monthly !== 'number' || !isFinite(monthly) || monthly < 0)) {
         return res.status(400).json({ success: false, message: 'Invalid monthly price.' });
@@ -7361,7 +7377,7 @@ app.post('/relay/admin/api/pricing/module-subscriptions', requireAdminKey, (req,
 app.post('/relay/admin/api/pricing/module-subscriptions/reset', requireAdminKey, (req, res) => {
     const { featureId } = req.body || {};
     if (!featureId || !MODULE_SUBSCRIPTION_PLANS_BASE[featureId]) {
-        return res.status(400).json({ success: false, message: 'Invalid or missing featureId (a module subscription: rbac_management/multi_branch/ai_assistant/remote_operations/marketplace_hub/self_order_kiosk).' });
+        return res.status(400).json({ success: false, message: 'Invalid or missing featureId (a module subscription: rbac_management/multi_branch/ai_assistant/remote_operations/marketplace_hub/self_order_kiosk/restaurant_pos/cafe_pos).' });
     }
     delete moduleSubscriptionOverrides[featureId];
     saveModuleSubscriptionOverrides(moduleSubscriptionOverrides);
@@ -7390,7 +7406,7 @@ app.get('/relay/admin/api/pricing/features', requireAdminKey, (req, res) => {
 app.post('/relay/admin/api/pricing/features', requireAdminKey, (req, res) => {
     const { featureId, name, price } = req.body || {};
     if (!featureId || isSubscriptionOnlyFeature(featureId) || !FEATURE_CATALOG[featureId]) {
-        return res.status(400).json({ success: false, message: 'Invalid or unknown featureId (or it is a subscription feature — cloud_backup/rbac_management/multi_branch/ai_assistant/remote_operations/marketplace_hub/self_order_kiosk — which has its own dedicated pricing editor).' });
+        return res.status(400).json({ success: false, message: 'Invalid or unknown featureId (or it is a subscription feature — cloud_backup/rbac_management/multi_branch/ai_assistant/remote_operations/marketplace_hub/self_order_kiosk/restaurant_pos/cafe_pos — which has its own dedicated pricing editor).' });
     }
     if (price !== undefined && (typeof price !== 'number' || !isFinite(price) || price < 0)) {
         return res.status(400).json({ success: false, message: 'Invalid price.' });
@@ -7855,9 +7871,9 @@ app.get('/relay/admin/api/analytics', requireAdminKey, (req, res) => {
 //      ng Omni AI at ang cash-in galing sa pagbebenta ng Omni Tokens.
 // Buwan ay nakabatay sa Asia/Manila (UTC+8). Walang binabago sa data.
 // ===================================================================
-const ANALYTICS_SUBSCRIPTION_IDS = ['cloud_backup', 'ai_assistant', 'multi_branch', 'rbac_management', 'remote_operations', 'marketplace_hub', 'self_order_kiosk'];
+const ANALYTICS_SUBSCRIPTION_IDS = ['cloud_backup', 'ai_assistant', 'multi_branch', 'rbac_management', 'remote_operations', 'marketplace_hub', 'self_order_kiosk', 'restaurant_pos', 'cafe_pos'];
 const ANALYTICS_MANILA_OFFSET_MS = 8 * 60 * 60 * 1000;
-const ANALYTICS_LEDGER_BUCKET_ORDER = ['cloud_backup', 'ai_assistant', 'multi_branch', 'rbac_management', 'remote_operations', 'marketplace_hub', 'self_order_kiosk', 'ai_plan', 'ai_extra', 'ai_boost', 'receipt_credits', 'bundle', 'addons_other'];
+const ANALYTICS_LEDGER_BUCKET_ORDER = ['cloud_backup', 'ai_assistant', 'multi_branch', 'rbac_management', 'remote_operations', 'marketplace_hub', 'self_order_kiosk', 'restaurant_pos', 'cafe_pos', 'ai_plan', 'ai_extra', 'ai_boost', 'receipt_credits', 'bundle', 'addons_other'];
 function analyticsRound2(n) {
     const v = Number(n);
     return Number.isFinite(v) ? Math.round(v * 100) / 100 : 0;
