@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const path = require('path');
 const STYLES = ['classic', 'crawl', 'fakeout', 'bounce'];
-const fresh = () => ({ fx: { secs: 12, style: 'random', countdown: true }, raffle: '1', total: 10000, prizes: [], codes: {}, entries: [], winners: [], open: false, spin: null });
+const fresh = () => ({ spinner: '', fx: { secs: 12, style: 'random', countdown: true }, raffle: '1', total: 10000, prizes: [], codes: {}, entries: [], winners: [], open: false, spin: null });
 const phPhone = (v) => { const m = String(v || '').replace(/[\s()-]/g, '').match(/^(?:\+?63|0)(9\d{9})$/); return m ? '0' + m[1] : null; };
 const hex = (n) => crypto.randomBytes(n).toString('hex');
 
@@ -25,18 +25,21 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
     const eligible = (s) => s.entries.filter((e) => !s.winners.some((w) => w.entryId === e.id));
     const view = (s) => ({
         raffle: s.raffle, total: s.total, open: s.open && s.winners.length < s.prizes.length, nextPrize: s.prizes[s.winners.length] || 0,
-        fx: s.fx, prizes: s.prizes, spin: s.spin, names: eligible(s).map((e) => ({ id: e.id, name: e.name })),
+        fx: s.fx, spinner: eligible(s).filter((e) => e.id === s.spinner).map((e) => ({ id: e.id, name: e.name }))[0] || null, prizes: s.prizes, spin: s.spin, names: eligible(s).map((e) => ({ id: e.id, name: e.name })),
         winners: s.winners.map((w) => ({ name: w.name, prize: w.prize })), count: s.entries.length
     });
-    const draw = (s) => {
+    const draw = (s, pick) => {
         const prize = s.prizes[s.winners.length];
         if (!prize) fail('No prizes left to draw.');
         const pool = eligible(s);
         if (!pool.length) fail('No players yet.');
         const w = pool[crypto.randomInt(pool.length)];
-        s.spin = { id: hex(6), at: Date.now(), winnerId: w.id, name: w.name, prize, secs: s.fx.secs, countdown: s.fx.countdown,
+        s.spin = { pick: !!pick, id: hex(6), at: Date.now(), winnerId: w.id, name: w.name, prize, secs: s.fx.secs, countdown: s.fx.countdown,
             style: s.fx.style === 'random' ? STYLES[crypto.randomInt(STYLES.length)] : s.fx.style,
             off: (crypto.randomInt(71) - 35) / 100, wheel: pool.map((e) => ({ id: e.id, name: e.name })) };
+        s.open = false;
+        s.spinner = pick ? w.id : '';
+        if (pick) return; // pipili lang ng mag-i-spin, walang premyong ibinibigay
         s.winners.push({ entryId: w.id, name: w.name, phone: w.phone, prize, at: s.spin.at, paid: false });
         s.open = false;
     };
@@ -63,8 +66,9 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         return { token: entry.token, id: entry.id, raffle: s.raffle };
     });
     route('post', '/roulette/api/spin', [rateLimit('roulette-spin', 600, 10 * 60 * 1000)], (s, b) => {
-        if (!s.entries.some((e) => e.token === b.token)) fail('Join first before you spin.');
-        if (!s.open) fail('The host has not opened the spin yet.');
+        const me = s.entries.find((e) => e.token === b.token);
+        if (!me) fail('Join first before you spin.');
+        if (s.spinner ? s.spinner !== me.id : !s.open) fail(s.spinner ? 'It is not your turn to spin.' : 'The host has not opened the spin yet.');
         busy(s); draw(s);
     });
 
@@ -88,7 +92,13 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
             if (!Number.isInteger(secs) || secs < 5 || secs > 30) fail('Spin time must be 5 to 30 seconds.');
             if (b.style !== 'random' && !STYLES.includes(b.style)) fail('Unknown style.');
             s.fx = { secs, style: b.style, countdown: !!b.countdown };
-        } else if (b.action === 'open') { busy(s); s.open = !!b.open; }
+        } else if (b.action === 'open') { busy(s); s.open = !!b.open; s.spinner = ''; }
+        else if (b.action === 'pick') { busy(s); draw(s, true); }
+        else if (b.action === 'assign') {
+            busy(s);
+            if (b.id && !eligible(s).some((e) => e.id === b.id)) fail('Not found.');
+            s.spinner = String(b.id || ''); s.open = false;
+        }
         else if (b.action === 'spin') { busy(s); draw(s); }
         else if (b.action === 'paid') { const w = s.winners.find((x) => x.entryId === b.id); if (!w) fail('Not found.'); w.paid = !!b.paid; }
         else if (b.action === 'reset' && b.confirm === 'RESET') Object.assign(s, fresh(), { raffle: hex(6), fx: s.fx });

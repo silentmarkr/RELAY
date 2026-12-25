@@ -37,6 +37,7 @@ const TL = {
     'This number has already joined.': 'Nakasali na ang number na ito.', 'Your consent is required.': 'Kailangan ang pahintulot mo.',
     'Join first before you spin.': 'Sumali muna bago mag-spin.', 'The host has not opened the spin yet.': 'Hindi pa binubuksan ng host ang spin.'
 };
+Object.assign(TL, { '🎯 NEXT SPINNER': '🎯 SUSUNOD NA MAG-I-SPIN', 'spins next!': 'ang mag-i-spin!', 'Your turn! Press SPIN.': 'Ikaw na! Pindutin ang SPIN.', 'Waiting for': 'Hinihintay si', 'It is not your turn to spin.': 'Hindi mo pa turn mag-spin.' });
 const T = (s) => (LANG === 'tl' && TL[s]) || s;
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -60,12 +61,13 @@ function confetti() {
         if (++n < 240) requestAnimationFrame(f); else c.remove();
     })();
 }
-function announce(name, prize) {
+function announce(name, prize, pick) {
     $('#pop')?.remove();
-    document.body.insertAdjacentHTML('beforeend', `<div id="pop" role="alert"><div><small>${T('🏆 WINNER!')}</small>${esc(name)}<br>${peso(prize)}<small>${T('tap to close')}</small></div></div>`);
+    document.body.insertAdjacentHTML('beforeend', `<div id="pop" role="alert"><div><small>${T(pick ? '🎯 NEXT SPINNER' : '🏆 WINNER!')}</small>${esc(name)}<br>${pick ? '' : peso(prize)}<small>${T('tap to close')}</small></div></div>`);
     const p = $('#pop'); p.onclick = () => p.remove(); setTimeout(() => p.remove(), 9000);
     [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, .45, i * .12)); confetti();
 }
+const line = (w) => w.pick ? `🎯 ${w.name} ${T('spins next!')}` : `🎉 ${w.name} — ${peso(w.prize)}!`;
 function Wheel(canvas, result) {
     const g = canvas.getContext('2d'), R = 440; canvas.width = canvas.height = R * 2;
     let seen = null, rot = 0, spinning = false, first = true, names = [], last = -1, flap = 0, hold = 0, won = null;
@@ -137,7 +139,7 @@ function Wheel(canvas, result) {
             if (k < 1) return requestAnimationFrame(frame);
             canvas.style.transform = canvas.style.filter = '';
             spinning = false; flap = 0; hold = Date.now() + 12000; paint();
-            won = s.spin; result.textContent = `🎉 ${s.spin.name} — ${peso(s.spin.prize)}!`; announce(s.spin.name, s.spin.prize);
+            won = s.spin; result.textContent = line(won); announce(won.name, won.prize, won.pick);
         }
         const go = () => { t0 = performance.now(); frame(t0); };
         if (!countdown) return go();
@@ -146,11 +148,11 @@ function Wheel(canvas, result) {
         (function count() {
             $('#pop')?.remove();
             if (!n) return go();
-            document.body.insertAdjacentHTML('beforeend', `<div id="pop"><div><small>${peso(s.spin.prize)}</small>${n}</div></div>`);
+            document.body.insertAdjacentHTML('beforeend', `<div id="pop"><div><small>${s.spin.pick ? '🎯' : peso(s.spin.prize)}</small>${n}</div></div>`);
             tone(440, .25); n--; setTimeout(count, 1000);
         })();
     }
     update.busy = () => spinning;
-    update.refresh = () => { soundLabel(); if (spinning) result.textContent = T('Spinning…'); else if (won) result.textContent = `🎉 ${won.name} — ${peso(won.prize)}!`; };
+    update.refresh = () => { soundLabel(); if (spinning) result.textContent = T('Spinning…'); else if (won) result.textContent = line(won); };
     return update;
 }

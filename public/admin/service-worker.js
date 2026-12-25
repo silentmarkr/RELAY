@@ -8,7 +8,7 @@
 // cache, kaya hindi natin ito ginagalaw dito.
 
 // BUMPED: v27 -> v28 (public pricing JSON must bypass the service-worker cache).
-const CACHE_VERSION = 'relay-admin-shell-v29-screenshots';
+const CACHE_VERSION = 'relay-admin-shell-v30-screenshots';
 
 // Mga static shell file lang — walang laman na dynamic/sensitive data.
 const SHELL_FILES = [
