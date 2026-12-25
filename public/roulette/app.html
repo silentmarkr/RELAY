@@ -1,0 +1,62 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Roulette Host</title><body>
+<script src="/roulette/wheel.js"></script>
+<h1>🎡 ROULETTE HOST</h1>
+<form id="login" style="max-width:360px;margin:auto"><input id="key" type="password" placeholder="RELAY admin key" required><button class="big">Pumasok</button></form>
+<p id="msg" role="status" style="text-align:center"></p>
+<main id="app" hidden>
+<section><div class="wrap"><canvas id="c"></canvas></div><div id="res" aria-live="polite"></div><button class="big" id="spin">SPIN NGAYON</button><button class="big" id="open"></button><div id="info"></div></section>
+<section><h3>Premyo</h3><label>Kabuuang pondo<input id="total" type="number" value="10000"></label><label>Ilang mananalo<input id="n" type="number" value="5" min="1"></label><button id="split">Hatiin nang pantay</button>
+<label>Halaga bawat spin, ayon sa pagkakasunod (puwedeng i-edit)<textarea id="prizes" rows="3" placeholder="5000, 2000, 1000, 1000, 1000"></textarea></label><button id="save">I-save ang premyo</button></section>
+<section><h3>Invite (isang tao bawat link)</h3><button id="share">Gumawa at i-share ang link</button><input id="link" readonly><div id="codes"></div></section>
+<section style="grid-column:1/-1"><h3>Mga nanalo (GCash)</h3><table id="w"></table><button id="csv">I-download CSV</button><button id="reset">Bagong raffle (burahin lahat)</button></section>
+</main>
+<script>
+const wheel = Wheel($('#c'), $('#res'));
+let key = sessionStorage.getItem('rk') || '', S = null, loaded = false, timer;
+const say = (m) => { $('#msg').textContent = m || ''; };
+async function api(body) {
+    const r = await fetch('/roulette/api/admin', { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'x-relay-admin-key': key }, body: body && JSON.stringify(body) });
+    const j = await r.json();
+    if (r.status === 401 || r.status === 403 || r.status === 429) { key = ''; sessionStorage.removeItem('rk'); $('#app').hidden = true; $('#login').hidden = false; }
+    if (!j.success) throw new Error(j.message || 'Error');
+    return j;
+}
+async function tick() {
+    clearTimeout(timer); if (!key) return;
+    try {
+        S = await api(); $('#app').hidden = false; $('#login').hidden = true; wheel(S);
+        if (!loaded) { loaded = true; $('#total').value = S.total; $('#prizes').value = S.prizes.join(', '); }
+        $('#open').textContent = S.open ? 'Isara ang spin ng players' : 'Buksan ang SPIN sa players';
+        $('#info').textContent = `${S.count} kasali · ${S.records.length}/${S.prizes.length} nanalo · Susunod: ${S.nextPrize ? peso(S.nextPrize) : 'wala'}`;
+        $('#codes').textContent = `${Object.values(S.codes).filter(Boolean).length}/${Object.keys(S.codes).length} link ang nagamit`;
+        if ($('#res').textContent !== 'Umiikot…') $('#w').innerHTML = S.records.map((w) => `<tr><td>${esc(w.name)}</td><td>${esc(w.phone)}</td><td>${peso(w.prize)}</td><td><label><input type="checkbox" data-id="${w.entryId}" ${w.paid ? 'checked' : ''}> na-send</label></td></tr>`).join('');
+    } catch (e) { say(e.message); }
+    if (key) timer = setTimeout(tick, 1500);
+}
+const act = async (b) => { try { const r = await api(b); say('OK'); tick(); return r; } catch (e) { say(e.message); } };
+$('#login').onsubmit = (e) => { e.preventDefault(); key = $('#key').value; sessionStorage.setItem('rk', key); say(''); tick(); };
+$('#spin').onclick = () => act({ action: 'spin' });
+$('#open').onclick = () => act({ action: 'open', open: !S.open });
+$('#split').onclick = () => {
+    const t = +$('#total').value | 0, n = +$('#n').value | 0;
+    if (n < 1 || n > 1000 || t < n) return say('Ayusin ang pondo at bilang.');
+    $('#prizes').value = Array.from({ length: n }, (_, i) => Math.floor(t / n) + (i < t % n ? 1 : 0)).join(', ');
+};
+$('#save').onclick = () => act({ action: 'prizes', total: +$('#total').value, prizes: $('#prizes').value.split(/[\s,]+/).filter(Boolean).map(Number) });
+$('#share').onclick = async () => {
+    const r = await act({ action: 'codes', n: 1 }); if (!r) return;
+    const url = `${location.origin}/roulette?c=${r.made[0]}`; $('#link').value = url;
+    try {
+        if (navigator.share) await navigator.share({ title: 'New Year Giveaway', text: 'Sumali sa raffle! Para sa iyo lang ang link na ito.', url });
+        else { await navigator.clipboard.writeText(url); say('Na-copy ang link. I-paste sa Messenger.'); }
+    } catch (e) { $('#link').select(); }
+};
+$('#w').onchange = (e) => act({ action: 'paid', id: e.target.dataset.id, paid: e.target.checked });
+$('#csv').onclick = () => {
+    const q = (v) => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
+    const rows = [['Pangalan', 'GCash number', 'Premyo', 'Na-send']].concat(S.records.map((w) => [w.name, w.phone, w.prize, w.paid ? 'Oo' : 'Hindi']));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map((x) => x.map(q).join(',')).join('\r\n')], { type: 'text/csv' })); a.download = 'winners.csv'; a.click();
+};
+$('#reset').onclick = () => { if (prompt('I-type ang RESET para burahin ang lahat ng kasali at nanalo') === 'RESET') { loaded = false; act({ action: 'reset', confirm: 'RESET' }); } };
+tick();
+</script>

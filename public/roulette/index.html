@@ -1,0 +1,33 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>New Year Giveaway Roulette</title><body>
+<script src="/roulette/wheel.js"></script>
+<h1>🎆 NEW YEAR GIVEAWAY 🎆</h1><main>
+<section><div class="wrap"><canvas id="c"></canvas></div><div id="res" aria-live="polite"></div><button class="big" id="spin" disabled>SPIN</button><div id="info"></div></section>
+<section><form id="f"><h3>Sumali</h3><input id="code" placeholder="Invite code" required><input id="name" placeholder="Pangalan" maxlength="40" required><input id="phone" placeholder="09XXXXXXXXX" inputmode="tel" required>
+<label><input type="checkbox" id="ok" required> Pumapayag akong gamitin ang pangalan at number ko para sa raffle at pag-send ng GCash prize. Makikita ng iba ang pangalan ko.</label><button class="big">Isali ako</button></form>
+<p id="msg" role="status"></p><h3>Mga nanalo</h3><table id="w"></table></section></main>
+<script>
+const spinW = Wheel($('#c'), $('#res'));
+let me = {}; try { me = JSON.parse(localStorage.getItem('roulette') || '{}'); } catch (e) {}
+$('#code').value = new URLSearchParams(location.search).get('c') || '';
+const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json()).catch(() => ({ message: 'Walang internet, subukan ulit.' }));
+async function tick() {
+    try {
+        const s = await (await fetch('/roulette/api/state')).json();
+        if (s.success) {
+            if (me.token && me.raffle !== s.raffle) { me = {}; localStorage.removeItem('roulette'); }
+            spinW(s); $('#f').hidden = !!me.token; $('#spin').disabled = !(s.open && me.token);
+            $('#info').textContent = `${s.count} kasali · Pondo ${peso(s.total)}` + (s.nextPrize ? ` · Susunod na premyo ${peso(s.nextPrize)}` : '');
+            if ($('#res').textContent !== 'Umiikot…') $('#w').innerHTML = s.winners.map((w) => `<tr><td>${esc(w.name)}</td><td>${peso(w.prize)}</td></tr>`).join('');
+        }
+    } catch (e) {}
+    setTimeout(tick, 1500);
+}
+$('#f').onsubmit = async (e) => {
+    e.preventDefault();
+    const r = await post('/roulette/api/join', { code: $('#code').value.trim(), name: $('#name').value, phone: $('#phone').value, consent: $('#ok').checked });
+    $('#msg').textContent = r.success ? 'Kasali ka na! Hintayin ang spin.' : r.message;
+    if (r.success) { me = { id: r.id, token: r.token, raffle: r.raffle }; try { localStorage.setItem('roulette', JSON.stringify(me)); } catch (x) {} }
+};
+$('#spin').onclick = async () => { $('#spin').disabled = true; const r = await post('/roulette/api/spin', { token: me.token }); $('#msg').textContent = r.success ? '' : r.message; };
+tick();
+</script>

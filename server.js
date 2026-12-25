@@ -6223,6 +6223,7 @@ require('./public-pricing').register(app, {
 }, { rateLimit });
 // Public legal pages (walang login): /terms, /privacy, /refund — ginagamit ng /pricing "Contact and policies" at ng payment-provider review.
 require('./legal-pages').register(app, { rateLimit });
+require('./roulette').register(app, { requireAdminKey, rateLimit, load: () => getPersistentJSON('roulette-state', null, { strict: true }).then((v) => { if (v !== null) return v; try { return JSON.parse(readStateFileSync(path.join(__dirname, 'roulette-state.json'))); } catch (e) { return null; } }), save: (s) => { if (pgPoolDevices || pgPool || redisClient) setPersistentJSON('roulette-state', s); else atomicWriteFileSync(path.join(__dirname, 'roulette-state.json'), JSON.stringify(s)); } });
 // Public home page (/), robots.txt, sitemap.xml. The "A look inside OmniPOS" gallery comes from the images you tick
 // "Show on homepage" in Admin > Screenshots / Images (loadHomeGallery below), plus any files in public/home-assets/ (see home-page.js).
 const homeApi = require('./home-page').register(app, { rateLimit, loadGallery: () => loadHomeGallery() });
