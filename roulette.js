@@ -2,7 +2,8 @@
 // New Year Giveaway Roulette: public entry page + host app. Winners are always picked here, on the server.
 const crypto = require('crypto');
 const path = require('path');
-const fresh = () => ({ raffle: '1', total: 10000, prizes: [], codes: {}, entries: [], winners: [], open: false, spin: null });
+const STYLES = ['classic', 'crawl', 'fakeout', 'bounce'];
+const fresh = () => ({ fx: { secs: 12, style: 'random', countdown: true }, raffle: '1', total: 10000, prizes: [], codes: {}, entries: [], winners: [], open: false, spin: null });
 const phPhone = (v) => { const m = String(v || '').replace(/[\s()-]/g, '').match(/^(?:\+?63|0)(9\d{9})$/); return m ? '0' + m[1] : null; };
 const hex = (n) => crypto.randomBytes(n).toString('hex');
 
@@ -18,49 +19,52 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
             if (method === 'post') save(s);
             res.json(Object.assign({ success: true }, out));
         } catch (e) {
-            res.status(e.user ? 400 : 500).json({ success: false, message: e.user ? e.message : 'Server error, subukan ulit.' });
+            res.status(e.user ? 400 : 500).json({ success: false, message: e.user ? e.message : 'Server error, please try again.' });
         }
     });
     const eligible = (s) => s.entries.filter((e) => !s.winners.some((w) => w.entryId === e.id));
     const view = (s) => ({
         raffle: s.raffle, total: s.total, open: s.open && s.winners.length < s.prizes.length, nextPrize: s.prizes[s.winners.length] || 0,
-        prizes: s.prizes, spin: s.spin, names: eligible(s).map((e) => ({ id: e.id, name: e.name })),
+        fx: s.fx, prizes: s.prizes, spin: s.spin, names: eligible(s).map((e) => ({ id: e.id, name: e.name })),
         winners: s.winners.map((w) => ({ name: w.name, prize: w.prize })), count: s.entries.length
     });
     const draw = (s) => {
         const prize = s.prizes[s.winners.length];
-        if (!prize) fail('Wala nang premyong ira-raffle.');
+        if (!prize) fail('No prizes left to draw.');
         const pool = eligible(s);
-        if (!pool.length) fail('Wala pang kasali.');
+        if (!pool.length) fail('No players yet.');
         const w = pool[crypto.randomInt(pool.length)];
-        s.spin = { id: hex(6), at: Date.now(), winnerId: w.id, name: w.name, prize, wheel: pool.map((e) => ({ id: e.id, name: e.name })) };
+        s.spin = { id: hex(6), at: Date.now(), winnerId: w.id, name: w.name, prize, secs: s.fx.secs, countdown: s.fx.countdown,
+            style: s.fx.style === 'random' ? STYLES[crypto.randomInt(STYLES.length)] : s.fx.style,
+            off: (crypto.randomInt(71) - 35) / 100, wheel: pool.map((e) => ({ id: e.id, name: e.name })) };
         s.winners.push({ entryId: w.id, name: w.name, phone: w.phone, prize, at: s.spin.at, paid: false });
         s.open = false;
     };
-    const busy = (s) => { if (s.spin && Date.now() - s.spin.at < 9000) fail('Umiikot pa ang roulette.'); };
+    const busy = (s) => { if (s.spin && Date.now() - s.spin.at < ((s.spin.secs || 7) + (s.spin.countdown ? 3 : 0) + 2) * 1000) fail('The wheel is still spinning.'); };
 
     app.get('/roulette', (req, res) => res.sendFile(path.join(__dirname, 'public', 'roulette', 'index.html')));
     app.get('/roulette/app', (req, res) => res.sendFile(path.join(__dirname, 'public', 'roulette', 'app.html')));
+    app.get('/roulette/icon.svg', (req, res) => res.sendFile(path.join(__dirname, 'public', 'roulette', 'icon.svg')));
     app.get('/roulette/wheel.js', (req, res) => res.sendFile(path.join(__dirname, 'public', 'roulette', 'wheel.js')));
 
     route('get', '/roulette/api/state', [], (s) => view(s));
-    route('post', '/roulette/api/join', [rateLimit('roulette-join', 40, 10 * 60 * 1000)], (s, b) => {
+    route('post', '/roulette/api/join', [rateLimit('roulette-join', 400, 10 * 60 * 1000)], (s, b) => {
         const code = String(b.code || '').toUpperCase();
         const name = String(b.name || '').replace(/\s+/g, ' ').trim();
         const phone = phPhone(b.phone);
-        if (!Object.prototype.hasOwnProperty.call(s.codes, code) || s.codes[code]) fail('Invalid o nagamit na ang invite code.');
-        if (name.length < 2 || name.length > 40) fail('Ilagay ang pangalan (2–40 letra).');
-        if (!phone) fail('Ilagay ang tamang PH mobile number (09XXXXXXXXX).');
-        if (s.entries.some((e) => e.phone === phone)) fail('Nakasali na ang number na ito.');
-        if (b.consent !== true) fail('Kailangan ang pahintulot mo.');
+        if (!Object.prototype.hasOwnProperty.call(s.codes, code) || s.codes[code]) fail('Invalid or already used invite code.');
+        if (name.length < 2 || name.length > 40) fail('Enter your name (2–40 characters).');
+        if (!phone) fail('Enter a valid PH mobile number (09XXXXXXXXX).');
+        if (s.entries.some((e) => e.phone === phone)) fail('This number has already joined.');
+        if (b.consent !== true) fail('Your consent is required.');
         const entry = { id: hex(6), token: hex(24), name, phone, at: Date.now() };
         s.entries.push(entry);
         s.codes[code] = entry.id;
         return { token: entry.token, id: entry.id, raffle: s.raffle };
     });
-    route('post', '/roulette/api/spin', [rateLimit('roulette-spin', 120, 10 * 60 * 1000)], (s, b) => {
-        if (!s.entries.some((e) => e.token === b.token)) fail('Sumali muna bago mag-spin.');
-        if (!s.open) fail('Hindi pa binubuksan ng host ang spin.');
+    route('post', '/roulette/api/spin', [rateLimit('roulette-spin', 600, 10 * 60 * 1000)], (s, b) => {
+        if (!s.entries.some((e) => e.token === b.token)) fail('Join first before you spin.');
+        if (!s.open) fail('The host has not opened the spin yet.');
         busy(s); draw(s);
     });
 
@@ -72,17 +76,22 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
             return { made };
         }
         if (b.action === 'prizes') {
-            if (s.winners.length) fail('May nanalo na. I-reset muna bago palitan ang premyo.');
+            if (s.winners.length) fail('There are winners already. Reset before changing prizes.');
             const total = Number(b.total);
             const p = Array.isArray(b.prizes) ? b.prizes.map(Number) : [];
-            if (!p.length || p.length > 1000 || p.some((x) => !Number.isInteger(x) || x < 1)) fail('Buong piso lang, at higit sa 0, ang bawat premyo.');
+            if (!p.length || p.length > 1000 || p.some((x) => !Number.isInteger(x) || x < 1)) fail('Each prize must be a whole peso amount above 0.');
             const sum = p.reduce((a, x) => a + x, 0);
-            if (sum !== total) fail(`Hindi sakto: ₱${sum} ang kabuuan ng mga premyo, pero ₱${total} ang pondo.`);
+            if (sum !== total) fail(`Totals do not match: prizes add up to ₱${sum}, but the fund is ₱${total}.`);
             s.total = total; s.prizes = p; s.open = false;
+        } else if (b.action === 'settings') {
+            const secs = Number(b.secs);
+            if (!Number.isInteger(secs) || secs < 5 || secs > 30) fail('Spin time must be 5 to 30 seconds.');
+            if (b.style !== 'random' && !STYLES.includes(b.style)) fail('Unknown style.');
+            s.fx = { secs, style: b.style, countdown: !!b.countdown };
         } else if (b.action === 'open') { busy(s); s.open = !!b.open; }
         else if (b.action === 'spin') { busy(s); draw(s); }
-        else if (b.action === 'paid') { const w = s.winners.find((x) => x.entryId === b.id); if (!w) fail('Hindi nakita.'); w.paid = !!b.paid; }
-        else if (b.action === 'reset' && b.confirm === 'RESET') Object.assign(s, fresh(), { raffle: hex(6) });
+        else if (b.action === 'paid') { const w = s.winners.find((x) => x.entryId === b.id); if (!w) fail('Not found.'); w.paid = !!b.paid; }
+        else if (b.action === 'reset' && b.confirm === 'RESET') Object.assign(s, fresh(), { raffle: hex(6), fx: s.fx });
         else fail('Unknown action.');
         return {};
     });

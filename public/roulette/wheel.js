@@ -1,43 +1,156 @@
-// Shared theme + canvas wheel
-document.head.insertAdjacentHTML('beforeend', `<style>
-*{box-sizing:border-box}body{margin:0;font:16px system-ui,sans-serif;color:#f6f1e4;background:radial-gradient(circle at 50% 0,#33205c,#0c0a1a 65%) fixed #0c0a1a;padding:16px}
-main{max-width:980px;margin:auto;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start}
-h1{text-align:center;color:#f5c542;margin:8px 0 16px;letter-spacing:.04em}h3{margin:0 0 10px}
-section{background:#ffffff0d;border:1px solid #f5c54233;border-radius:16px;padding:16px;overflow:auto}
-input,textarea{width:100%;margin:4px 0;padding:12px;border-radius:10px;border:1px solid #ffffff30;background:#0006;color:inherit;font:inherit}
-input[type=checkbox]{width:auto}button{padding:12px 16px;margin:4px 4px 4px 0;border:0;border-radius:10px;background:#f5c542;color:#1b1230;font:700 15px system-ui;cursor:pointer}
-button:disabled{opacity:.4}.big{width:100%;font-size:22px}table{width:100%;border-collapse:collapse;font-size:14px}td{padding:6px;border-bottom:1px solid #ffffff1a}
-.wrap{position:relative;max-width:440px;margin:auto}.wrap:after{content:"▼";position:absolute;top:-8px;left:50%;transform:translateX(-50%);color:#fff;font-size:30px;text-shadow:0 2px 6px #000}
-canvas{width:100%;display:block}#res{text-align:center;font-size:20px;min-height:1.5em;color:#f5c542;font-weight:700}[hidden]{display:none!important}
+// Shared game theme + canvas wheel (public page at host app)
+document.head.insertAdjacentHTML('beforeend', `<link rel="icon" href="/roulette/icon.svg"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Rajdhani:wght@500;700&display=swap"><style>
+:root{--g:#ffd24a;--c:#2ef2ff;--m:#ff2e97}*{box-sizing:border-box}
+body{margin:0;padding:16px;min-height:100vh;color:#eef;font:500 17px Rajdhani,system-ui,sans-serif;background:radial-gradient(ellipse at 50% -10%,#45208a,transparent 60%),#07061a fixed}
+body:before{content:"";position:fixed;inset:0;z-index:-1;opacity:.35;background-image:radial-gradient(1.5px 1.5px at 20% 30%,#fff,transparent),radial-gradient(1px 1px at 70% 60%,var(--c),transparent),radial-gradient(1.5px 1.5px at 40% 80%,var(--g),transparent);background-size:190px 190px,130px 130px,260px 260px;animation:sky 40s linear infinite}
+@keyframes sky{to{background-position:0 760px,0 520px,0 1040px}}
+main{max-width:1100px;margin:auto;display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));align-items:start}
+h1{text-align:center;margin:6px 0 18px;font:900 clamp(22px,6vw,44px) Orbitron,sans-serif;letter-spacing:.06em;color:#fff;text-shadow:0 0 8px var(--m),0 0 28px var(--m),0 0 60px #7b2ff7}
+h3{margin:0 0 10px;font:700 14px Orbitron,sans-serif;text-transform:uppercase;color:var(--c)}
+section{background:linear-gradient(160deg,#1b1650e6,#0c0a26e6);border:1px solid #2ef2ff44;border-radius:18px;padding:18px;overflow:auto;box-shadow:0 0 24px #7b2ff733,inset 0 1px 0 #ffffff1f}
+select{width:100%;margin:5px 0;padding:13px;border-radius:12px;background:#050412;color:inherit;font:inherit}input,textarea{width:100%;margin:5px 0;padding:13px;border-radius:12px;border:1px solid #8c7bff66;background:#05041299;color:inherit;font:inherit}
+input:focus,textarea:focus{outline:2px solid var(--c)}input[type=checkbox]{width:auto}
+button{padding:12px 16px;margin:5px 5px 7px 0;border:0;border-radius:12px;cursor:pointer;color:#2a1500;font:700 13px Orbitron,sans-serif;background:linear-gradient(#ffe98a,#ffb400);box-shadow:0 5px 0 #9a5b00,0 0 18px #ffb40055}
+button:active{transform:translateY(4px);box-shadow:0 1px 0 #9a5b00}button:disabled{filter:grayscale(1);opacity:.45;cursor:default}
+.big{width:100%;font-size:20px;padding:16px}#spin:enabled{animation:pulse 1.4s ease-in-out infinite}@keyframes pulse{50%{filter:brightness(1.25)}}
+table{width:100%;border-collapse:collapse}td{padding:8px 6px;border-bottom:1px solid #2ef2ff22}
+.wrap{position:relative;max-width:480px;margin:auto}canvas{width:100%;display:block;transition:transform .8s,filter .8s}
+#res{text-align:center;min-height:1.6em;margin:6px 0;font:700 18px Orbitron,sans-serif;color:var(--g);text-shadow:0 0 14px #ffb400}
+#snd{position:fixed;right:10px;bottom:10px;z-index:8}
+#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:10}
+#pop{position:fixed;inset:0;z-index:9;display:grid;place-items:center;text-align:center;background:#03020cd9;padding:20px;cursor:pointer}
+#pop div{font:900 clamp(26px,8vw,60px) Orbitron,sans-serif;color:var(--g);text-shadow:0 0 30px #ffb400;animation:in .6s cubic-bezier(.2,1.8,.4,1);overflow-wrap:anywhere}
+#pop small{display:block;font-size:.4em;color:var(--c)}@keyframes in{from{transform:scale(.2);opacity:0}}
+[hidden]{display:none!important}@media(prefers-reduced-motion:reduce){*,body:before{animation:none!important}}
 </style>`);
+let LANG = 'en';
+const TL = {
+    'Sound': 'Tunog', '🏆 WINNER!': '🏆 PANALO!', 'tap to close': 'pindutin para isara', 'Spinning…': 'Umiikot…', 'SPIN': 'SPIN',
+    'Join': 'Sumali', 'Invite code': 'Invite code', 'Name': 'Pangalan', 'Join now': 'Isali ako', 'Winners': 'Mga nanalo',
+    'I allow my name and number to be used for this raffle and for sending the GCash prize. Others will see my name.': 'Pumapayag akong gamitin ang pangalan at number ko para sa raffle at pag-send ng GCash prize. Makikita ng iba ang pangalan ko.',
+    'You are in! Wait for the spin.': 'Kasali ka na! Hintayin ang spin.', 'No internet, please try again.': 'Walang internet, subukan ulit.',
+    'Players': 'Kasali', 'Prize fund': 'Pondo', 'Next prize': 'Susunod na premyo',
+    'Server error, please try again.': 'May error sa server, subukan ulit.', 'No prizes left to draw.': 'Wala nang premyong ira-raffle.', 'No players yet.': 'Wala pang kasali.',
+    'Too many requests. Please try again later.': 'Masyadong maraming subok. Maghintay muna.',
+    'The wheel is still spinning.': 'Umiikot pa ang roulette.', 'Invalid or already used invite code.': 'Invalid o nagamit na ang invite code.',
+    'Enter your name (2–40 characters).': 'Ilagay ang pangalan (2–40 letra).', 'Enter a valid PH mobile number (09XXXXXXXXX).': 'Ilagay ang tamang PH mobile number (09XXXXXXXXX).',
+    'This number has already joined.': 'Nakasali na ang number na ito.', 'Your consent is required.': 'Kailangan ang pahintulot mo.',
+    'Join first before you spin.': 'Sumali muna bago mag-spin.', 'The host has not opened the spin yet.': 'Hindi pa binubuksan ng host ang spin.'
+};
+const T = (s) => (LANG === 'tl' && TL[s]) || s;
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const peso = (n) => '₱' + Number(n).toLocaleString('en-PH');
+let audio = null, muted = true;
+function tone(freq, len, delay = 0) {
+    if (muted || !audio) return;
+    const o = audio.createOscillator(), v = audio.createGain(), t = audio.currentTime + delay;
+    o.type = 'triangle'; o.frequency.value = freq; v.gain.setValueAtTime(.15, t); v.gain.exponentialRampToValueAtTime(.001, t + len);
+    o.connect(v).connect(audio.destination); o.start(t); o.stop(t + len);
+}
+function confetti() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const c = document.createElement('canvas'), g = c.getContext('2d'); c.id = 'fx'; document.body.append(c);
+    c.width = innerWidth; c.height = innerHeight;
+    const bits = Array.from({ length: 220 }, (_, i) => ({ x: c.width / 2, y: c.height * .55, vx: (Math.random() - .5) * 18, vy: -Math.random() * 19 - 3, color: ['#ffd24a', '#2ef2ff', '#ff2e97', '#7dff6a'][i % 4] }));
+    let n = 0;
+    (function f() {
+        g.clearRect(0, 0, c.width, c.height);
+        bits.forEach((b, i) => { b.vy += .35; b.vx *= .985; b.x += b.vx; b.y += Math.min(b.vy, 6); g.fillStyle = b.color; g.fillRect(b.x, b.y, 8, 4 + 6 * Math.abs(Math.sin(n / 6 + i))); });
+        if (++n < 240) requestAnimationFrame(f); else c.remove();
+    })();
+}
+function announce(name, prize) {
+    $('#pop')?.remove();
+    document.body.insertAdjacentHTML('beforeend', `<div id="pop" role="alert"><div><small>${T('🏆 WINNER!')}</small>${esc(name)}<br>${peso(prize)}<small>${T('tap to close')}</small></div></div>`);
+    const p = $('#pop'); p.onclick = () => p.remove(); setTimeout(() => p.remove(), 9000);
+    [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, .45, i * .12)); confetti();
+}
 function Wheel(canvas, result) {
-    const g = canvas.getContext('2d'); canvas.width = canvas.height = 880;
-    let seen = null, rot = 0, spinning = false, first = true;
-    function paint(names) {
-        const n = Math.max(names.length, 1), a = 2 * Math.PI / n;
-        g.clearRect(0, 0, 880, 880); g.save(); g.translate(440, 440); g.rotate(rot);
+    const g = canvas.getContext('2d'), R = 440; canvas.width = canvas.height = R * 2;
+    let seen = null, rot = 0, spinning = false, first = true, names = [], last = -1, flap = 0, hold = 0, won = null;
+    document.body.insertAdjacentHTML('beforeend', '<button id="snd" type="button"></button>');
+    const soundLabel = () => { $('#snd').textContent = (muted ? '🔇 ' : '🔊 ') + T('Sound'); };
+    soundLabel();
+    $('#snd').onclick = () => { muted = !muted; audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); soundLabel(); tone(880, .15); };
+    const circle = (r, fill) => { g.beginPath(); g.arc(0, 0, r, 0, 7); g.fillStyle = fill; g.fill(); };
+    const face = document.createElement('canvas'); face.width = face.height = R * 2;
+    let faceKey = '';
+    function drawFace(n, a) {
+        const key = JSON.stringify(names.map((x) => x.name)) + document.fonts.status;
+        if (key === faceKey) return;
+        faceKey = key;
+        const f = face.getContext('2d'); f.clearRect(0, 0, R * 2, R * 2); f.save(); f.translate(R, R);
+        const size = Math.max(10, Math.min(30, Math.floor(1700 / n)));
         for (let i = 0; i < n; i++) {
-            g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 425, i * a, (i + 1) * a);
-            g.fillStyle = ['#7b2ff7', '#c81d5e', '#1466c2', '#0f8a6d'][i === n - 1 && n % 4 === 1 ? 1 : i % 4]; g.fill();
-            if (names[i] && n <= 80) { g.save(); g.rotate((i + .5) * a); g.fillStyle = '#fff'; g.textAlign = 'right'; g.textBaseline = 'middle'; g.font = `600 ${n > 40 ? 16 : 26}px system-ui`; g.fillText(names[i].name.slice(0, 18), 405, 0); g.restore(); }
+            f.beginPath(); f.moveTo(0, 0); f.arc(0, 0, 396, i * a, (i + 1) * a);
+            f.fillStyle = ['#7b2ff7', '#e0186c', '#1173d4', '#0b9b78'][i === n - 1 && n % 4 === 1 ? 1 : i % 4]; f.fill();
+            f.lineWidth = n > 80 ? 1 : 3; f.strokeStyle = '#ffd24a99'; f.stroke();
+            const who = names[i];
+            if (who && n <= 240) { f.save(); f.rotate((i + .5) * a); f.fillStyle = '#fff'; f.textAlign = 'right'; f.textBaseline = 'middle'; f.font = `700 ${size}px Rajdhani,system-ui`; f.fillText(who.name.slice(0, 16), 385, 0); f.restore(); }
         }
-        g.beginPath(); g.arc(0, 0, 55, 0, 7); g.fillStyle = '#f5c542'; g.fill(); g.restore();
+        f.restore();
     }
-    return function update(s) {
+    function paint() {
+        const n = Math.max(names.length, 8), a = 2 * Math.PI / n, now = performance.now();
+        g.clearRect(0, 0, R * 2, R * 2); g.save(); g.translate(R, R);
+        circle(436, '#ffb400'); circle(424, '#170f3d');
+        for (let i = 0; i < 32; i++) { // marquee lights
+            const on = (i + Math.floor(now / (spinning ? 90 : 450))) % 2, t = i * Math.PI / 16;
+            g.beginPath(); g.arc(412 * Math.cos(t), 412 * Math.sin(t), 7, 0, 7); g.shadowColor = '#ffe98a'; g.shadowBlur = on ? 22 : 0; g.fillStyle = on ? '#fff6c2' : '#6b5520'; g.fill(); g.shadowBlur = 0;
+        }
+        g.rotate(rot); drawFace(n, a); g.drawImage(face, -R, -R);
+        const shine = g.createRadialGradient(0, 0, 60, 0, 0, 396); shine.addColorStop(0, '#ffffff44'); shine.addColorStop(.6, '#0000'); shine.addColorStop(1, '#0007'); circle(396, shine);
+        g.rotate(-rot); g.shadowColor = '#ffb400'; g.shadowBlur = 30; circle(78, '#ffd24a'); g.shadowBlur = 0; circle(62, '#170f3d');
+        g.fillStyle = '#ffd24a'; g.font = '900 30px Orbitron,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(new Date().getMonth() === 11 ? String(new Date().getFullYear() + 1) : String(new Date().getFullYear()), 0, 2);
+        g.translate(0, -422); g.rotate(-flap); g.beginPath(); g.moveTo(-28, -16); g.lineTo(28, -16); g.lineTo(0, 62); g.closePath(); g.fillStyle = '#fff'; g.shadowColor = '#ff2e97'; g.shadowBlur = 24; g.fill();
+        g.restore();
+    }
+    setInterval(() => { if (!spinning) paint(); }, 450);
+    function update(s) {
         const id = s.spin ? s.spin.id : '';
         if (spinning) return;
-        if (first || id === seen || !id) { first = false; seen = id; paint(s.names); return; }
-        seen = id; spinning = true; result.textContent = 'Umiikot…';
-        const list = s.spin.wheel, a = 2 * Math.PI / list.length, i = list.findIndex((x) => x.id === s.spin.winnerId);
-        const end = 14 * Math.PI + 1.5 * Math.PI - (i + .5) * a, t0 = performance.now();
-        (function frame(t) {
-            const k = Math.min(1, Math.max(0, (t - t0) / 7000));
-            rot = end * (1 - Math.pow(1 - k, 4)); paint(list);
+        if (first || id === seen || !id) { if (id && Date.now() < hold) return; first = false; seen = id; names = s.names; paint(); return; } // hold: manatili sa nanalo ang pointer
+        seen = id; spinning = true; result.textContent = T('Spinning…'); won = null; $('#pop')?.remove();
+        const { secs = 7, style = 'classic', off = 0, countdown } = s.spin;
+        names = s.spin.wheel;
+        const i = names.findIndex((x) => x.id === s.spin.winnerId), a = 2 * Math.PI / Math.max(names.length, 8);
+        const end = 2 * Math.PI * Math.round(secs * .9) + 1.5 * Math.PI - (i + .5 + off) * a;
+        const out = (k, p) => 1 - Math.pow(1 - k, p);
+        const path = {
+            classic: (k) => end * out(k, 4),
+            crawl: (k) => end * out(k, 6),
+            fakeout: (k) => k < .8 ? (end - a) * out(k / .8, 4) : k < .9 ? end - a : end - a + a * out((k - .9) / .1, 3),
+            bounce: (k) => k < .85 ? (end + .8 * a) * out(k / .85, 4) : end + .8 * a - .8 * a * (1 - Math.cos(Math.PI * (k - .85) / .15)) / 2
+        }[style];
+        let t0 = 0, beat = 0;
+        function frame(t) {
+            const k = Math.min(1, Math.max(0, (t - t0) / (secs * 1000)));
+            rot = path(k);
+            const tense = k > .6 && k < 1;
+            canvas.style.transform = tense ? 'scale(1.04)' : '';
+            canvas.style.filter = tense ? 'drop-shadow(0 0 22px #ff2e97)' : '';
+            if (tense && t > beat) { beat = t + 900 - 500 * (k - .6) / .4; tone(70, .18); tone(55, .2, .16); navigator.vibrate?.(40); }
+            const peg = Math.floor((rot + Math.PI / 2) / a);
+            if (peg !== last) { last = peg; flap = .35; tone(1200, .04); }
+            flap *= .85; paint();
             if (k < 1) return requestAnimationFrame(frame);
-            spinning = false; result.textContent = `🎉 ${s.spin.name} — ${peso(s.spin.prize)}!`;
-        })(t0);
-    };
+            canvas.style.transform = canvas.style.filter = '';
+            spinning = false; flap = 0; hold = Date.now() + 12000; paint();
+            won = s.spin; result.textContent = `🎉 ${s.spin.name} — ${peso(s.spin.prize)}!`; announce(s.spin.name, s.spin.prize);
+        }
+        const go = () => { t0 = performance.now(); frame(t0); };
+        if (!countdown) return go();
+        rot = 0; paint();
+        let n = 3;
+        (function count() {
+            $('#pop')?.remove();
+            if (!n) return go();
+            document.body.insertAdjacentHTML('beforeend', `<div id="pop"><div><small>${peso(s.spin.prize)}</small>${n}</div></div>`);
+            tone(440, .25); n--; setTimeout(count, 1000);
+        })();
+    }
+    update.busy = () => spinning;
+    update.refresh = () => { soundLabel(); if (spinning) result.textContent = T('Spinning…'); else if (won) result.textContent = `🎉 ${won.name} — ${peso(won.prize)}!`; };
+    return update;
 }
