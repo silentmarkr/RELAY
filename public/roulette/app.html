@@ -98,7 +98,8 @@ function testSpin() {
     if (stage !== 'name') given++;
     $('#spin').textContent = chosen ? `🧪 TEST PRIZE SPIN for ${chosen.name}` : '🧪 TEST SPIN';
 }
-$('#spin').onclick = () => testing ? testSpin() : act({ action: 'spin' });
+const go = async (b) => { if (wheel.busy()) return; const from = wheel.angle(); wheel.launch(); if (!(await act({ ...b, from }))) wheel.stop(); };
+$('#spin').onclick = () => testing ? testSpin() : go({ action: 'spin' });
 $('#test').onchange = async () => {
     const on = $('#test').checked;
     if (wheel.busy()) { $('#test').checked = testing; return; }
@@ -154,7 +155,7 @@ function openTab(name) {
 document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => openTab(b.dataset.tab); });
 openTab('players');
 $('#prizes').oninput = percent;
-$('#pick').onclick = () => act({ action: 'pick' });
+$('#pick').onclick = () => go({ action: 'pick' });
 $('#who').onchange = () => { const id = $('#who').value; $('#who').blur(); act({ action: 'assign', id }); };
 $('#open').onclick = () => act({ action: 'open', open: !S.open });
 $('#split').onclick = () => {

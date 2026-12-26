@@ -170,6 +170,6 @@ $('#ryes').onclick = async () => {
     say(r.success ? 'You are in! Wait for the spin.' : r.message, r.success ? 'success' : 'error');
     if (r.success) { me = { id: r.id, token: r.token, raffle: r.raffle, nick: r.nick }; mine(); try { localStorage.setItem('roulette', JSON.stringify(me)); } catch (x) {} ping(false); }
 };
-$('#spin').onclick = async () => { $('#spin').disabled = true; const r = await post('/roulette/api/spin', { token: me.token }); say(r.success ? '' : r.message); };
+$('#spin').onclick = async () => { $('#spin').disabled = true; const from = spinW.angle(); spinW.launch(); const r = await post('/roulette/api/spin', { token: me.token, from }); if (!r.success) spinW.stop(); say(r.success ? '' : r.message); };
 language(LANG); tick(); ping(document.hidden);
 </script>

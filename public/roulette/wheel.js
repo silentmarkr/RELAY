@@ -188,11 +188,49 @@ function Wheel(canvas, result) {
         });
     }
     setInterval(() => { if (!spinning) paint(); }, 450);
+    // turn or flick the wheel by hand before spinning; the winner is still drawn by the server
+    let grab = null, vel = 0, moved = 0, launched = 0, raf = 0, prev = 0; // vel: radians per second
+    const PUSH = 9, clamp = (v) => Math.max(-30, Math.min(30, v));
+    const angleAt = (e) => { const b = canvas.getBoundingClientRect(); return Math.atan2(e.clientY - b.top - b.height / 2, e.clientX - b.left - b.width / 2); };
+    function pegs() {
+        const peg = Math.floor((rot + Math.PI / 2) / (2 * Math.PI / (names.length || 8)));
+        if (peg !== last) { last = peg; flap = .35; tone(1200, .04); }
+    }
+    const halt = () => { cancelAnimationFrame(raf); raf = 0; vel = 0; launched = 0; flap = 0; };
+    // free spin with friction; after SPIN is pressed it keeps going (and speeds up) until the server's draw arrives
+    function coast(t) {
+        const dt = Math.min(.05, Math.max(0, t - prev) / 1000); prev = t;
+        if (launched && t - launched > 8000) launched = 0; // no answer: let it slow down
+        if (launched) { if (vel < PUSH) vel += (PUSH - vel) * Math.min(1, dt * 6); }
+        else vel *= Math.exp(-.9 * dt);
+        if (!launched && Math.abs(vel) < .08) { halt(); return paint(); }
+        rot += vel * dt; pegs(); flap *= .85; paint();
+        raf = requestAnimationFrame(coast);
+    }
+    const run = () => { if (!raf) { prev = performance.now(); raf = requestAnimationFrame(coast); } };
+    canvas.style.touchAction = 'none'; canvas.style.cursor = 'grab'; // a swipe on the wheel turns it instead of scrolling the page
+    canvas.onpointerdown = (e) => { if (spinning || launched) return; halt(); grab = angleAt(e); moved = performance.now(); canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; };
+    canvas.onpointermove = (e) => {
+        if (grab === null || spinning) return;
+        const now = angleAt(e), step = Math.atan2(Math.sin(now - grab), Math.cos(now - grab)), t = performance.now();
+        vel = clamp(vel * .3 + step / Math.max(.008, (t - moved) / 1000) * .7);
+        grab = now; moved = t; rot += step; pegs(); paint();
+    };
+    canvas.onpointerup = canvas.onpointercancel = () => {
+        if (grab === null) return;
+        grab = null; canvas.style.cursor = 'grab';
+        if (performance.now() - moved > 100) vel = 0; // held still before letting go
+        if (vel) run();
+    };
     function update(s) {
         const id = s.spin ? s.spin.id : '';
         if (spinning) return;
         if (s.game) setTheme(s.game.theme);
         if (first || id === seen || !id) { if (id && Date.now() < hold) return; first = false; seen = id; if (!id) { won = null; result.textContent = ''; } names = s.face || s.names; paint(); return; } // hold: manatili sa nanalo ang pointer
+        // carry the hand's speed into the spin; a screen that was not moving starts where the presser's wheel was
+        const held = launched || grab !== null || vel !== 0, v0 = vel;
+        halt(); grab = null; canvas.style.cursor = 'grab';
+        if (!held && s.spin.from !== undefined) rot = s.spin.from;
         seen = id; spinning = true; result.textContent = T('Spinning…'); won = null; $('#pop')?.remove();
         clearTimeout(leave); document.body.classList.add('playing'); window.scrollTo?.(0, 0);
         const { secs = 7, style = 'classic', countdown, creep = 0 } = s.spin;
@@ -200,7 +238,9 @@ function Wheel(canvas, result) {
         const off = creep ? (s.spin.short ? -1 : 1) * (.36 + ((s.spin.off || 0) + .35) / .7 * .08) : s.spin.off || 0;
         names = s.spin.wheel;
         const i = names.findIndex((x) => x.id === s.spin.winnerId), a = 2 * Math.PI / (names.length || 8);
-        const end = 2 * Math.PI * (s.spin.turns || Math.round(secs * .9)) + 1.5 * Math.PI - (i + .5 + off) * a;
+        // start where the person who pressed SPIN left the wheel (or where this screen has it)
+        const turn = 2 * Math.PI, start = (rot % turn + turn) % turn;
+        const end = turn * (s.spin.turns || Math.round(secs * .9)) + ((1.5 * Math.PI - (i + .5 + off) * a - start) % turn + turn) % turn;
         const out = (k, p) => 1 - Math.pow(1 - k, p);
         const path = {
             classic: (k) => end * out(k, s.spin.ease || 4),
@@ -217,6 +257,10 @@ function Wheel(canvas, result) {
             const left = 1 - Math.min(1, (t - fast) / slow);
             return end - dist * left * left;
         };
+        // first moments: bend the path so it begins at the wheel's current speed, then pulls smoothly into the spin
+        const travel = (t) => creep ? motion(t) : path(Math.min(1, t / total));
+        const jump = v0 - travel(.001) / .001, RAMP = 1.2;
+        const blend = (t) => t < RAMP ? jump * t * Math.pow(1 - t / RAMP, 3) : 0;
         const smooth = (x) => { const u = Math.min(1, Math.max(0, x)); return u * u * (3 - 2 * u); };
         const close = names.length > 40 ? 3 : 2.4; // many players = thinner slices = closer zoom
         // camera styles: picked from the spin id, so host and players see the same one
@@ -237,7 +281,7 @@ function Wheel(canvas, result) {
             const passed = Math.max(0, t - t0) / 1000;
             const k = Math.min(1, passed / total), c = Math.min(1, Math.max(0, (passed - fast) / slow));
             const crawling = !!creep && c > 0 && k < 1;
-            rot = creep ? motion(passed) : path(k);
+            rot = start + travel(passed) + blend(passed);
             const tense = k < 1 && (creep ? passed > fast - 1.5 : k > .6);
             // zoom follows the same clock as the wheel, so it never pauses the spin
             if (creep) camera(passed); else zoom(tense ? 1.04 : 1);
@@ -256,8 +300,8 @@ function Wheel(canvas, result) {
         zoom(1);
         canvas.style.transition = 'none'; // zoom is set every frame; a CSS transition would make it lag
         const go = () => { t0 = performance.now(); frame(t0); };
-        if (!countdown) return go();
-        rot = 0; paint();
+        if (!countdown || held) return go(); // already moving: no countdown, straight into the spin
+        rot = start; paint();
         let n = 3;
         (function count() {
             $('#pop')?.remove();
@@ -267,6 +311,9 @@ function Wheel(canvas, result) {
         })();
     }
     update.busy = () => spinning;
+    update.angle = () => rot;
+    update.launch = () => { if (spinning) return; grab = null; launched = performance.now(); run(); }; // SPIN pressed: move at once
+    update.stop = () => { launched = 0; };
     update.reset = () => { first = true; hold = 0; won = null; document.body.classList.remove('playing'); result.textContent = ''; zoom(1); $('#pop')?.remove(); };
     update.refresh = () => { soundLabel(); if (spinning) result.textContent = T('Spinning…'); else if (won) result.textContent = line(won); };
     return update;

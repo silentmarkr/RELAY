@@ -107,6 +107,8 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         s.winners.push({ entryId: w.id, name: w.name, nick: w.nick, phone: w.phone, prize, slot, round: roundNow(s).i, shown: s.base + roundNow(s).i, game: s.gameNo, at: s.spin.at, paid: false });
         s.open = false;
     };
+    // the angle the wheel was turned to by hand, so every screen starts the spin from there (looks only)
+    const aim = (s, from) => { if (Number.isFinite(from)) s.spin.from = from % (2 * Math.PI); };
     const busy = (s) => { if (s.spin && Date.now() - s.spin.at < ((s.spin.secs || 7) + (s.spin.creep || 0) + (s.spin.countdown ? 3 : 0) + 2) * 1000) fail('The wheel is still spinning.'); };
 
     // copy kept before a restart or erase, so names and winner records can be brought back (last 5)
@@ -147,7 +149,7 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         if (s.spinner ? s.spinner !== me.id : !s.open) fail(s.spinner ? 'It is not your turn to spin.' : 'The host has not opened the spin yet.');
         seen.set(me.id, Date.now());
         if (!eligible(s).some((e) => e.id === me.id)) fail('You already won.');
-        busy(s); draw(s);
+        busy(s); draw(s); aim(s, b.from);
     });
     // Heartbeat from the player's visible page; nothing is written to storage.
     route('post', '/roulette/api/ping', [rateLimit('roulette-ping', 30000, 10 * 60 * 1000)], (s, b) => {
@@ -222,13 +224,13 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
             s.entries.splice(i, 1);
             if (s.spinner === b.id) s.spinner = '';
         } else if (b.action === 'open') { busy(s); s.open = !!b.open; s.spinner = ''; }
-        else if (b.action === 'pick') { busy(s); draw(s, true); }
+        else if (b.action === 'pick') { busy(s); draw(s, true); aim(s, b.from); }
         else if (b.action === 'assign') {
             busy(s);
             if (b.id && !drawable(s).some((e) => e.id === b.id)) fail('That player is offline or already won.');
             s.spinner = String(b.id || ''); s.open = false;
         }
-        else if (b.action === 'spin') { busy(s); draw(s); }
+        else if (b.action === 'spin') { busy(s); draw(s); aim(s, b.from); }
         else if (b.action === 'paid') { const w = Number.isInteger(b.n) ? allWins(s)[b.n] : null; if (!w) fail('Not found.'); w.paid = !!b.paid; }
         else if (b.action === 'restart') { // play again: same prizes from round 1; everyone goes back on the wheel, the winners list is kept
             busy(s);
