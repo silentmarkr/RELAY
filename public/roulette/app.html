@@ -22,7 +22,7 @@
 <section data-page="prizes"><h3>1. Build the prizes</h3><div class="row"><label>Total prize fund<input id="total" type="number" value="10000"></label><label>Number of winners<input id="n" type="number" value="5" min="1"></label><label>Lowest prize (min ₱50)<input id="min" type="number" value="50" min="50"></label><label>Winners per round (optional)<input id="rounds" placeholder="5, 3, 2, 1"></label></div><button id="tier">Split lowest → highest</button><button id="split">Split equally</button>
 <label>Prizes (editable)<textarea id="prizes" rows="3" placeholder="5000, 2000, 1000, 1000, 1000"></textarea></label><button id="save">Save prizes</button><hr>
 <h3>2. Order of winners</h3><select id="order" aria-label="Order of winners"><option value="asc">⬆️ Low to high (biggest last)</option><option value="desc">⬇️ High to low (reverse, biggest first)</option><option value="fixed">📋 As typed in the list</option><option value="random">🎲 Random (surprise amount)</option></select><div class="hint">For the “names on the wheel” game. Saved as soon as you choose.</div><div id="pct" style="color:var(--c)"></div></section>
-<section data-page="settings"><h3>Game</h3><label>Game type<select id="mode"><option value="classic">Names on the wheel</option><option value="two">Spin a name, then that player spins the prize</option></select></label>
+<section data-page="settings"><h3>⏰ Raffle schedule</h3><label>Date and time of the raffle<input id="drawat" type="datetime-local"></label><button id="sched">Show countdown to players</button><button id="unsched">Remove countdown</button><div id="schedinfo" class="hint"></div><hr><h3>Game</h3><label>Game type<select id="mode"><option value="classic">Names on the wheel</option><option value="two">Spin a name, then that player spins the prize</option></select></label>
 <label><input id="online" type="checkbox" checked> Only online players can be drawn</label><br><label><input id="rewin" type="checkbox"> Winners can win again in a later round</label><br><label><input id="sendcard" type="checkbox" checked> Ask winners to send their winner card to me</label><br><label><input id="sharednum" type="checkbox"> Allow one GCash number for more than one player (family)</label><div class="hint">⚠️ One person with several links could then join more than once. Save settings to apply.</div><hr>
 <h3>Spin and zoom</h3><label>Spin time: <b id="secsv">12</b> seconds<input id="secs" type="range" min="5" max="30" value="12"></label><label><input id="suspense" type="checkbox" checked> 🔍 Zoom and slow motion at the end</label><br><label><input id="cd" type="checkbox" checked> 3-2-1 countdown</label><br>
 <label>Stopping style (only when zoom is off)<select id="style"><option value="random">Random (surprise)</option><option value="classic">Classic</option><option value="crawl">Slow crawl</option><option value="fakeout">Fake stop</option><option value="bounce">Overshoot and return</option></select></label><hr>
@@ -62,6 +62,8 @@ async function tick() {
         if ($('#manual').dataset.v !== rows) { $('#manual').innerHTML = rows; $('#manual').dataset.v = rows; }
         $('#codes').textContent = `${Object.values(S.codes).filter(Boolean).length}/${Object.keys(S.codes).length} links used`;
         $('#restore').disabled = !S.backups;
+        $('#schedinfo').textContent = S.drawAt ? `Players see a countdown to ${new Date(S.drawAt).toLocaleString('en-PH', { dateStyle: 'medium', timeStyle: 'short' })}. ${S.notify} of ${S.count} players have notifications on.` : 'No schedule. Players see no countdown.';
+        $('#unsched').disabled = testing || !S.drawAt;
         $('#another').disabled = !S.prizes.length || S.winners.length < S.prizes.length;
         if (!wheel.busy()) $('#w').innerHTML = S.records.map((w) => `<tr><td>${esc(w.name)}${w.nick ? `<br><small>🎭 ${esc(w.nick)}</small>` : ''}</td><td>${esc(w.phone)}</td><td><code>${esc(w.code)}</code></td><td>${w.game > 1 ? `G${w.game} ` : ''}R${w.round}</td><td>${peso(w.prize)}</td><td><label><input type="checkbox" data-n="${w.n}" ${w.paid ? 'checked' : ''}> sent</label></td></tr>`).join('');
     } catch (e) { say(e.message); }
@@ -70,7 +72,7 @@ async function tick() {
 const done = {
     settings: (b) => (b.game && Object.keys(b.game).join() === 'order' ? 'Order of winners saved.' : 'Settings saved.'), prizes: () => 'Prizes saved.', remove: () => 'Player removed.',
     open: (b) => (b.open ? 'Player SPIN is now open.' : 'Player SPIN is closed.'), assign: () => 'Spinner updated.', paid: (b) => (b.paid ? 'Marked as sent.' : 'Marked as not sent.'),
-    another: () => 'New round added with the last round\'s prizes. To change them, edit Prizes and press Save.', restart: () => 'Game restarted. All names are back on the wheel. The winners list is kept.', restore: () => 'Previous list restored.', reset: () => 'New raffle started. Old data erased.'
+    another: () => 'New round added with the last round\'s prizes. To change them, edit Prizes and press Save.', schedule: (b) => (b.at ? 'Countdown is now showing to players.' : 'Countdown removed.'), restart: () => 'Game restarted. All names are back on the wheel. The winners list is kept.', restore: () => 'Previous list restored.', reset: () => 'New raffle started. Old data erased.'
 };
 const act = async (b) => {
     const wait = done[b.action] && notify('Saving…', 'loading');
@@ -113,7 +115,7 @@ $('#test').onchange = async () => {
 };
 function setTesting(on) {
     testing = on; wheel.reset(); chosen = null; given = 0;
-    for (const id of ['pick', 'who', 'open', 'save', 'savefx', 'share', 'reset', 'restart', 'another', 'restore', 'add']) $('#' + id).disabled = testing;
+    for (const id of ['pick', 'who', 'open', 'save', 'savefx', 'share', 'reset', 'restart', 'another', 'sched', 'unsched', 'restore', 'add']) $('#' + id).disabled = testing;
     $('#spin').textContent = testing ? '🧪 TEST SPIN' : 'SPIN NOW';
     if (!testing) return tick();
     const names = ['Juan', 'Maria', 'Jose', 'Ana', 'Pedro', 'Liza', 'Ramon', 'Grace', 'Mark', 'Joy', 'Paolo', 'Cathy', 'Rico', 'Jen', 'Noel', 'Aira'];
@@ -192,6 +194,8 @@ $('#csv').onclick = () => {
 };
 $('#restart').onclick = () => { if (confirm('Play again? Babalik sa roleta ang lahat ng pangalan, pati ang mga nanalo na. Hindi mabubura ang listahan ng nanalo. Uulit mula Round 1 gamit ang parehong premyo.')) act({ action: 'restart' }); };
 $('#another').onclick = () => { if (confirm('Another round? Babalik sa roleta ang lahat ng pangalan at mananatili ang listahan ng nanalo. Kapareho ng huling round ang premyo (puwede pang palitan).')) { loaded = false; act({ action: 'another' }); } };
+$('#sched').onclick = () => { const at = new Date($('#drawat').value).getTime(); if (!at) return say('Pick the date and time first.'); act({ action: 'schedule', at }); };
+$('#unsched').onclick = () => act({ action: 'schedule', at: 0 });
 $('#restore').onclick = () => { if (confirm('Ibalik ang huling naka-save na listahan bago ang restart o erase?')) { loaded = false; act({ action: 'restore' }); } };
 $('#reset').onclick = () => { if (prompt('Type RESET to erase all players and winners') === 'RESET') { loaded = false; act({ action: 'reset', confirm: 'RESET' }); } };
 tick();

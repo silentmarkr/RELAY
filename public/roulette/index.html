@@ -4,7 +4,25 @@
 #lang i{position:absolute;top:4px;left:4px;width:59px;height:calc(100% - 8px);border-radius:30px;background:linear-gradient(#ffe98a,#ffb400);transition:transform .25s}#lang.tl i{transform:translateX(59px)}
 #lang button{position:relative;flex:1;margin:0;padding:8px 0;background:none;box-shadow:none;color:#cfd;transform:none}#lang button[aria-pressed=true]{color:#2a1500}</style>
 <div id="lang" role="group" aria-label="Language"><i></i><button type="button" data-l="en">EN</button><button type="button" data-l="tl">TL</button></div>
-<h1>🎆 NEW YEAR GIVEAWAY 🎆</h1><main>
+<style>
+#cdw{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 62px);transform:translateX(-50%);z-index:9;width:min(94vw,390px);padding:2px;border-radius:22px;background:linear-gradient(110deg,#2ef2ff,#7b2ff7,#ff2e97,#ffd24a,#2ef2ff);background-size:300% 100%;animation:cdflow 8s linear infinite;box-shadow:0 14px 40px #000a,0 0 28px #7b2ff766}
+#cdw[hidden]{display:none}@keyframes cdflow{to{background-position:300% 0}}
+#cdin{border-radius:20px;background:#0b0920f2;backdrop-filter:blur(14px);padding:10px 12px 12px;color:#fff;text-align:center}
+#cdtop{display:flex;align-items:center;gap:8px;font:700 12px/1.2 Orbitron,system-ui;letter-spacing:.14em;text-transform:uppercase;color:#cfd}
+#cdtop i{width:8px;height:8px;border-radius:50%;background:#7dff6a;box-shadow:0 0 10px #7dff6a;animation:cdblink 1.4s ease-in-out infinite}@keyframes cdblink{50%{opacity:.25}}
+#cdmini{margin:0 0 0 auto;width:30px;height:30px;padding:0;border-radius:50%;background:#ffffff14;box-shadow:none;color:#fff;transform:none}
+#cdrings{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0 6px}
+.cdu{position:relative;aspect-ratio:1}.cdu svg{width:100%;height:100%;transform:rotate(-90deg)}.cdu circle{fill:none;stroke-width:5}.cdu .t{stroke:#ffffff17}.cdu .p{stroke:var(--k);stroke-linecap:round;stroke-dasharray:100;transition:stroke-dashoffset .4s;filter:drop-shadow(0 0 4px var(--k))}
+.cdu div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.cdu b{font:900 22px/1 Orbitron,system-ui;font-variant-numeric:tabular-nums}.cdu small{margin-top:3px;font-size:9px;letter-spacing:.12em;text-transform:uppercase;color:#aab}
+#cdwhen{font-size:12px;color:#ffd24a}#cdshort{display:none;font:900 15px Orbitron,system-ui;font-variant-numeric:tabular-nums;letter-spacing:.05em;color:#ffd24a}
+#cdw.min{width:auto;white-space:nowrap}#cdw.min #cdrings,#cdw.min #cdwhen,#cdw.min #cdlabel{display:none}#cdw.min #cdshort{display:inline}#cdw.min #cdin{padding:6px 8px 6px 14px}
+#cdw.soon{animation-duration:2s}#cdw.last .cdu .p{stroke:#ff3b5c}#cdw.last .cdu b{color:#ff8fa3}
+body.playing #cdw{display:none}body.counting{padding-bottom:230px}body.counting.cdmin{padding-bottom:120px}
+@media(prefers-reduced-motion:reduce){#cdw,#cdtop i{animation:none}}
+</style>
+<aside id="cdw" hidden aria-label="Raffle countdown"><div id="cdin"><div id="cdtop"><i></i><span id="cdlabel"></span><span id="cdshort"></span><button type="button" id="cdmini" aria-label="Minimize countdown">–</button></div><div id="cdrings"></div><div id="cdwhen"></div></div></aside>
+<h1>🎆 NEW YEAR GIVEAWAY 🎆</h1><div id="bell" hidden style="text-align:center;margin:0 0 10px"><button type="button" id="notify"></button><div id="bellhint" style="font-size:13px;color:#aab"></div></div><main>
 <section id="proof" hidden style="grid-column:1/-1;text-align:center;border-color:var(--g)"><img id="card" alt="Winner card" style="width:100%;max-width:360px;border-radius:14px"><br><button type="button" id="save" data-t="Save as image"></button><div data-t="Screenshot or save this card and send it to the host. You can also press and hold the picture."></div></section>
 <section class="stage"><div id="hud"></div><div class="wrap"><canvas id="c"></canvas></div><div id="res" aria-live="polite"></div><div id="me" class="hide-play" hidden style="margin:0 0 8px;padding:10px;border-radius:12px;border:1px solid #4dffa1;color:#4dffa1;text-align:center;font-weight:700"></div><button class="big" id="spin" disabled>SPIN</button><div id="turn" role="status" style="color:var(--c);text-align:center;font-weight:700"></div><div id="info" class="hide-play"></div></section>
 <section><div id="rules" style="border:1px solid var(--g);border-radius:12px;padding:12px;margin-bottom:12px"></div><form id="f"><h3 data-t="Join"></h3><input id="code" data-p="Invite code" required><input id="name" data-p="Full name as in GCash" maxlength="60" autocomplete="name" required><input id="nick" data-p="Code name (shown on the wheel)" maxlength="16" autocomplete="off" required><div style="opacity:.75;font-size:15px" data-t="Everyone will see your code name, not your real name. Do not use your surname or number."></div><input id="phone" placeholder="09XXXXXXXXX" inputmode="tel" required>
@@ -171,5 +189,63 @@ $('#ryes').onclick = async () => {
     if (r.success) { me = { id: r.id, token: r.token, raffle: r.raffle, nick: r.nick }; mine(); try { localStorage.setItem('roulette', JSON.stringify(me)); } catch (x) {} ping(false); }
 };
 $('#spin').onclick = async () => { $('#spin').disabled = true; const from = spinW.angle(); spinW.launch(); const r = await post('/roulette/api/spin', { token: me.token, from }); if (!r.success) spinW.stop(); say(r.success ? '' : r.message); };
+// floating countdown to the raffle time set by the host; hidden when there is none
+const units = [['Days', 'Araw', '#2ef2ff'], ['Hours', 'Oras', '#b388ff'], ['Mins', 'Minuto', '#ff2e97'], ['Secs', 'Segundo', '#ffd24a']];
+$('#cdrings').innerHTML = units.map((u) => `<div class="cdu" style="--k:${u[2]}"><svg viewBox="0 0 80 80" aria-hidden="true"><circle class="t" cx="40" cy="40" r="36"/><circle class="p" cx="40" cy="40" r="36" pathLength="100"/></svg><div><b>00</b><small></small></div></div>`).join('');
+let skew = 0, seenNow = 0;
+function setMin(on) { $('#cdw').classList.toggle('min', on); document.body.classList.toggle('cdmin', on); $('#cdmini').textContent = on ? '+' : '–'; $('#cdmini').setAttribute('aria-label', on ? 'Show countdown' : 'Minimize countdown'); }
+$('#cdmini').onclick = () => setMin(!$('#cdw').classList.contains('min'));
+function countdown() {
+    const at = S && S.drawAt;
+    if (at && S.now !== seenNow) { seenNow = S.now; skew = S.now - Date.now(); } // the phone's clock may be wrong: follow the server's
+    const left = at ? Math.max(0, Math.ceil((at - Date.now() - skew) / 1000)) : 0, tl = LANG === 'tl';
+    $('#cdw').hidden = !left; document.body.classList.toggle('counting', !!left); // gone the moment it reaches zero
+    if (!left) return;
+    const v = [Math.floor(left / 86400), Math.floor(left / 3600) % 24, Math.floor(left / 60) % 60, left % 60], full = [Math.max(30, v[0]), 24, 60, 60];
+    document.querySelectorAll('.cdu').forEach((el, i) => { el.querySelector('b').textContent = String(v[i]).padStart(2, '0'); el.querySelector('small').textContent = units[i][tl ? 1 : 0]; el.querySelector('.p').style.strokeDashoffset = 100 - v[i] / full[i] * 100; });
+    $('#cdlabel').textContent = tl ? 'Bago ang raffle' : 'Raffle starts in';
+    $('#cdshort').textContent = `${v[0] ? v[0] + 'd ' : ''}${v.slice(1).map((x) => String(x).padStart(2, '0')).join(':')}`;
+    $('#cdwhen').textContent = new Date(at).toLocaleString(tl ? 'fil-PH' : 'en-PH', { timeZone: 'Asia/Manila', weekday: 'short', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' (PH)';
+    $('#cdw').classList.toggle('soon', left < 3600); $('#cdw').classList.toggle('last', left <= 10);
+}
+setInterval(countdown, 250);
+// notifications for joined players: phone notification when allowed, and a notice on the open page
+const canPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+let subscribed = '', told = 0;
+const b64url = (v) => Uint8Array.from(atob(v.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+async function subscribe() {
+    const reg = await navigator.serviceWorker.register('/roulette/sw.js', { scope: '/roulette' });
+    await navigator.serviceWorker.ready;
+    const { key } = await (await fetch('/roulette/api/push-key')).json();
+    let sub = await reg.pushManager.getSubscription();
+    if (sub && sub.options.applicationServerKey && String(new Uint8Array(sub.options.applicationServerKey)) !== String(b64url(key))) { await sub.unsubscribe(); sub = null; }
+    sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64url(key) });
+    const r = await post('/roulette/api/subscribe', { token: me.token, endpoint: sub.endpoint });
+    if (!r.success) throw new Error(r.message);
+    subscribed = me.token;
+}
+let trying = '';
+function bell() {
+    const tl = LANG === 'tl', on = !!me.token && subscribed === me.token;
+    $('#bell').hidden = !me.token;
+    $('#notify').hidden = !canPush || on || Notification.permission === 'denied';
+    $('#notify').textContent = tl ? '🔔 I-notify ako sa raffle' : '🔔 Notify me about the raffle';
+    $('#bellhint').textContent = on ? (tl ? '🔔 Naka-on ang notification.' : '🔔 Notifications are on.')
+        : !canPush ? (tl ? 'Para sa notification, buksan ang link sa Chrome (hindi sa loob ng Messenger). Sa iPhone, panatilihing bukas ang page.' : 'For notifications, open the link in Chrome (not inside Messenger). On iPhone, keep this page open.')
+        : Notification.permission === 'denied' ? (tl ? 'Naka-block ang notification sa browser mo.' : 'Notifications are blocked in your browser.') : '';
+    // already allowed before: renew quietly (once per entry)
+    if (canPush && me.token && !on && Notification.permission === 'granted' && trying !== me.token) { trying = me.token; subscribe().catch(() => {}); }
+    if (me.token && S && S.drawAt && told !== S.drawAt) {
+        told = S.drawAt;
+        notify(tl ? 'May naka-schedule nang raffle. Tingnan ang countdown.' : 'The raffle is scheduled. Check the countdown.', 'info');
+        navigator.vibrate?.(200);
+    }
+}
+$('#notify').onclick = async () => {
+    try { if (await Notification.requestPermission() === 'granted') await subscribe(); }
+    catch (e) { say(LANG === 'tl' ? 'Hindi na-on ang notification. Subukan ulit.' : 'Could not turn on notifications. Try again.'); }
+    bell();
+};
+setInterval(bell, 1000);
 language(LANG); tick(); ping(document.hidden);
 </script>

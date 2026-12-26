@@ -25,9 +25,22 @@ const shown = (e) => e.nick || mask(e.name); // players without a code name (man
 const allWins = (s) => [...s.past, ...s.winners];
 const shownRound = (w) => (w.shown ?? w.round ?? 0) + 1;
 const label = (p) => '₱' + p.toLocaleString('en-PH');
-const fresh = () => ({ spinner: '', fx: { secs: 12, style: 'random', countdown: true, suspense: true }, raffle: '1', total: 10000, prizes: [], rounds: [], codes: {}, game: { ...GAME }, entries: [], winners: [], past: [], base: 0, gameNo: 1, open: false, spin: null, backups: [] });
+const fresh = () => ({ spinner: '', fx: { secs: 12, style: 'random', countdown: true, suspense: true }, raffle: '1', total: 10000, prizes: [], rounds: [], codes: {}, game: { ...GAME }, entries: [], winners: [], past: [], base: 0, gameNo: 1, drawAt: 0, drawSet: 0, open: false, spin: null, backups: [] });
 const phPhone = (v) => { const m = String(v || '').replace(/[\s()-]/g, '').match(/^(?:\+?63|0)(9\d{9})$/); return m ? '0' + m[1] : null; };
 const hex = (n) => crypto.randomBytes(n).toString('hex');
+
+// Web Push without a package: the message has no body, so only the VAPID signature is needed (sw.js writes the text).
+const PUSH_HOSTS = /^(fcm\.googleapis\.com|([\w-]+\.)*push\.services\.mozilla\.com|([\w-]+\.)*push\.apple\.com|([\w-]+\.)*notify\.windows\.com)$/;
+const b64 = (v) => Buffer.from(v).toString('base64url');
+const vapidKeys = () => {
+    const jwk = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ format: 'jwk' });
+    return { jwk, pub: b64(Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')])) };
+};
+const sendPush = (vapid, endpoint, contact) => {
+    const data = b64(JSON.stringify({ typ: 'JWT', alg: 'ES256' })) + '.' + b64(JSON.stringify({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: contact }));
+    const sig = b64(crypto.sign('sha256', Buffer.from(data), { key: vapid.jwk, format: 'jwk', dsaEncoding: 'ieee-p1363' }));
+    return fetch(endpoint, { method: 'POST', headers: { Authorization: `vapid t=${data}.${sig}, k=${vapid.pub}`, TTL: '600', Urgency: 'high' }, signal: AbortSignal.timeout(10000) });
+};
 
 function register(app, { requireAdminKey, rateLimit, load, save }) {
     let loading = null;
@@ -72,6 +85,8 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
     const drawable = (s) => (s.game.online ? eligible(s).filter(online) : eligible(s));
     const prizeFace = (s) => { let f = openSlots(s).map((i) => ({ id: 'p' + i, name: label(s.prizes[i]) })); while (f.length && f.length < 8) f = f.concat(f); return f; };
     const view = (s) => ({
+        // raffle schedule for the countdown: gone as soon as the time is reached, or when every prize is drawn before that
+        now: Date.now(), drawAt: Date.now() < s.drawAt && !(s.prizes.length && s.winners.length >= s.prizes.length && s.winners.some((w) => w.at >= s.drawSet)) ? s.drawAt : 0,
         game: s.game, rounds: s.rounds, round: (({ i, size, of, end }) => ({ n: s.base + i + 1, of: s.base + of, size, done: size - (end - s.winners.length) }))(roundNow(s)), online: s.entries.filter(online).length, face: s.game.mode === 'two' && eligible(s).some((e) => e.id === s.spinner) && openSlots(s).length ? prizeFace(s) : null,
         raffle: s.raffle, total: s.total, open: s.open && s.winners.length < s.prizes.length, nextPrize: s.game.order !== 'random' && s.game.mode === 'classic' ? s.prizes[openSlots(s)[0]] || 0 : 0,
         fx: s.fx, spinner: eligible(s).filter((e) => e.id === s.spinner).map((e) => ({ id: e.id, name: shown(e), online: !s.game.online || online(e) }))[0] || null, prizes: s.prizes, spin: s.spin && { ...s.spin, name: s.spin.show || mask(s.spin.name), wheel: s.spin.wheel.map((x) => (String(x.id).startsWith('p') ? x : { id: x.id, name: shown(s.entries.find((e) => e.id === x.id) || x) })) }, names: drawable(s).map((e) => ({ id: e.id, name: shown(e) })),
@@ -114,12 +129,41 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
     // copy kept before a restart or erase, so names and winner records can be brought back (last 5)
     const keep = (s) => [...(s.backups || []), JSON.parse(JSON.stringify({ raffle: s.raffle, total: s.total, prizes: s.prizes, rounds: s.rounds, codes: s.codes, entries: s.entries, winners: s.winners, past: s.past, base: s.base, gameNo: s.gameNo }))].slice(-5);
 
+    // tells joined players who pressed "Notify me": when the schedule is set, 10 minutes before, and at the time
+    const notifyPlayers = async () => {
+        const s = await state();
+        if (!s.drawAt || !s.vapid) return;
+        const left = s.drawAt - Date.now(), told = s.told || (s.told = {});
+        const stage = left <= -5 * 60000 ? '' : left <= 0 ? 'go' : left <= 10 * 60000 ? 'soon' : 'set';
+        if (!stage || told[stage]) return;
+        told[stage] = true;
+        if (s.prizes.length && s.winners.length >= s.prizes.length && s.winners.some((w) => w.at >= s.drawSet)) return save(s); // already finished
+        await Promise.all(s.entries.filter((e) => e.push).map((e) => sendPush(s.vapid, e.push, s.origin)
+            .then((r) => { if (r.status === 404 || r.status === 410) delete e.push; }).catch(() => {})));
+        save(s);
+    };
+    const notifySoon = () => { notifyPlayers().catch((e) => console.error('roulette notify:', e.message)); };
+    setInterval(notifySoon, 15000).unref();
+
     const codeOf = (s, id) => Object.keys(s.codes).find((c) => s.codes[c] === id) || '';
     app.get('/roulette', (req, res) => res.sendFile(path.join(__dirname, 'public', 'roulette', 'index.html')));
     app.get('/roulette/app', (req, res) => res.sendFile(path.join(__dirname, 'public', 'roulette', 'app.html')));
+    app.get('/roulette/sw.js', (req, res) => { res.set('Service-Worker-Allowed', '/roulette'); res.sendFile(path.join(__dirname, 'public', 'roulette', 'sw.js')); });
     app.get('/roulette/icon.svg', (req, res) => res.sendFile(path.join(__dirname, 'public', 'roulette', 'icon.svg')));
     app.get('/roulette/wheel.js', (req, res) => res.sendFile(path.join(__dirname, 'public', 'roulette', 'wheel.js')));
 
+    route('get', '/roulette/api/push-key', [], (s) => { if (!s.vapid) { s.vapid = vapidKeys(); save(s); } return { key: s.vapid.pub }; });
+    route('post', '/roulette/api/subscribe', [rateLimit('roulette-subscribe', 2000, 10 * 60 * 1000)], (s, b, req) => {
+        const me = s.entries.find((e) => e.token === b.token);
+        if (!me) fail('Join first.');
+        let url = null;
+        try { url = new URL(String(b.endpoint)); } catch (e) {}
+        // only the browsers' own push services: the server never posts to an address a player invented
+        if (!url || url.protocol !== 'https:' || url.port || !PUSH_HOSTS.test(url.hostname) || url.href.length > 1000) fail('Notifications are not supported on this browser.');
+        s.entries.forEach((e) => { if (e.push === url.href) delete e.push; }); // one phone, one notice
+        me.push = url.href;
+        s.origin = 'https://' + String(req.headers.host || '').replace(/[^\w.:-]/g, '');
+    });
     route('get', '/roulette/api/state', [], (s) => view(s));
     route('post', '/roulette/api/join', [rateLimit('roulette-join', 400, 10 * 60 * 1000)], (s, b) => {
         const code = String(b.code || '').toUpperCase();
@@ -170,8 +214,15 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         return { win: w ? { name: w.name, nick: w.nick || '', prize: w.prize, at: w.at, round: shownRound(w), list: all.map((x) => ({ game: x.game || 1, round: shownRound(x), prize: x.prize })), code: codeOf(s, me.id), phone: me.phone.slice(0, 4) + '•••' + me.phone.slice(-4) } : null };
     }, true);
 
-    route('get', '/roulette/api/admin', [hostOnly], (s) => ({ ...view(s), entries: s.entries.map(({ token, ...e }) => e), records: allWins(s).map((w, n) => ({ ...w, n, round: shownRound(w), game: w.game || 1, code: codeOf(s, w.entryId) })), codes: s.codes, backups: (s.backups || []).length }));
+    route('get', '/roulette/api/admin', [hostOnly], (s) => ({ ...view(s), entries: s.entries.map(({ token, push, ...e }) => e), notify: s.entries.filter((e) => e.push).length, records: allWins(s).map((w, n) => ({ ...w, n, round: shownRound(w), game: w.game || 1, code: codeOf(s, w.entryId) })), codes: s.codes, backups: (s.backups || []).length }));
     route('post', '/roulette/api/admin', [hostOnly], (s, b) => {
+        if (b.action === 'schedule') { // 0 = no schedule, players see nothing
+            const at = Number(b.at);
+            if (at !== 0 && !(Number.isInteger(at) && at > Date.now() && at < Date.now() + 366 * 86400000)) fail('Pick a date and time in the future (within one year).');
+            s.drawAt = at; s.drawSet = Date.now(); s.told = {};
+            setImmediate(notifySoon);
+            return {};
+        }
         if (b.action === 'codes') {
             const made = Array.from({ length: Math.min(200, Math.max(1, b.n | 0)) }, () => hex(5).toUpperCase());
             made.forEach((c) => { s.codes[c] = ''; });
@@ -262,7 +313,7 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         else if (b.action === 'reset' && b.confirm === 'RESET') {
             busy(s);
             const backups = s.entries.length || Object.keys(s.codes).length ? keep(s) : s.backups;
-            Object.assign(s, fresh(), { raffle: hex(6), fx: s.fx, game: s.game, backups });
+            Object.assign(s, fresh(), { raffle: hex(6), fx: s.fx, game: s.game, vapid: s.vapid, backups });
         }
         else fail('Unknown action.');
         return {};
