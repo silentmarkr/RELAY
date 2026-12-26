@@ -134,8 +134,11 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         if (!s.game.sharednum && s.entries.some((e) => e.phone === phone)) fail('This number has already joined.');
         const nick = String(b.nick || '').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
         if (nick.length < 2 || nick.length > 16) fail('Enter a code name (2–16 characters).');
-        const private_ = name.toLowerCase().split(' ').slice(1).filter((x) => x.length > 2);
-        if (/\d{7}/.test(nick.replace(/\D/g, '')) || private_.some((x) => nick.toLowerCase().includes(x))) fail('Your code name must not contain your surname or number.');
+        // own first or second name is fine as a code name; the surname (and so the full name) or a phone number is not
+        const words = name.toLowerCase().split(' ').filter((x) => !/^(jr|sr|ii|iii|iv)\.?$/.test(x));
+        const surname = words.length > 1 ? words[words.length - 1] : '', low = nick.toLowerCase();
+        const leaks = !words.slice(0, -1).includes(low) && (surname.length > 2 ? low.includes(surname) : low.split(' ').includes(surname));
+        if (/\d{7}/.test(nick.replace(/\D/g, '')) || leaks) fail('Your code name must not contain your surname or number.');
         if (s.entries.some((e) => shown(e).toLowerCase() === nick.toLowerCase())) fail('That code name is taken. Choose another.');
         if (b.consent !== true) fail('Your consent is required.');
         const entry = { id: hex(6), token: hex(24), name, nick, phone, at: Date.now() };
