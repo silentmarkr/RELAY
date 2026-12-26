@@ -3,46 +3,77 @@
 const crypto = require('crypto');
 const path = require('path');
 const STYLES = ['classic', 'crawl', 'fakeout', 'bounce'];
-const fresh = () => ({ spinner: '', fx: { secs: 12, style: 'random', countdown: true }, raffle: '1', total: 10000, prizes: [], codes: {}, entries: [], winners: [], open: false, spin: null });
+const THEMES = ['newyear', 'christmas', 'fiesta'];
+const GAME = { mode: 'classic', order: 'fixed', theme: 'newyear', title: 'NEW YEAR GIVEAWAY', online: true, rewin: false };
+const AWAY_MS = 30000; // no signal from the player's open page for this long = offline
+// Rounds: s.rounds = winners per round, e.g. [5, 3, 2, 1]; empty = one round for all prizes.
+const roundList = (s) => (s.rounds.length ? s.rounds : [s.prizes.length]);
+const roundNow = (s) => {
+    let end = 0;
+    const list = roundList(s);
+    for (let i = 0; i < list.length; i++) { end += list[i]; if (s.winners.length < end) return { i, end, size: list[i], of: list.length }; }
+    return { i: list.length - 1, end, size: list[list.length - 1], of: list.length };
+};
+// prize slots of the current round not yet won (older records without a slot took them in order)
+const openSlots = (s) => s.prizes.map((p, i) => i).filter((i) => i < roundNow(s).end && !s.winners.some((w, n) => (w.slot ?? n) === i));
+const label = (p) => '₱' + p.toLocaleString('en-PH');
+const fresh = () => ({ spinner: '', fx: { secs: 12, style: 'random', countdown: true }, raffle: '1', total: 10000, prizes: [], rounds: [], codes: {}, game: { ...GAME }, entries: [], winners: [], open: false, spin: null });
 const phPhone = (v) => { const m = String(v || '').replace(/[\s()-]/g, '').match(/^(?:\+?63|0)(9\d{9})$/); return m ? '0' + m[1] : null; };
 const hex = (n) => crypto.randomBytes(n).toString('hex');
 
 function register(app, { requireAdminKey, rateLimit, load, save }) {
     let loading = null;
-    const state = () => loading || (loading = load().then((s) => Object.assign(fresh(), s || {})).catch((e) => { loading = null; throw e; }));
+    const state = () => loading || (loading = load().then((v) => { const s = Object.assign(fresh(), v || {}); s.game = { ...GAME, ...s.game }; return s; }).catch((e) => { loading = null; throw e; }));
     const fail = (m) => { throw Object.assign(new Error(m), { user: true }); };
-    const route = (method, url, guards, fn) => app[method](url, ...guards, async (req, res) => {
+    const seen = new Map(); // entry id -> last signal (memory only, rebuilt within seconds after a restart)
+    const online = (e) => Date.now() - (seen.get(e.id) || 0) < AWAY_MS;
+    const route = (method, url, guards, fn, quiet) => app[method](url, ...guards, async (req, res) => {
         res.set('Cache-Control', 'no-store');
         try {
             const s = await state();
             const out = fn(s, req.body || {}, req);
-            if (method === 'post') save(s);
+            if (method === 'post' && !quiet) save(s);
             res.json(Object.assign({ success: true }, out));
         } catch (e) {
             res.status(e.user ? 400 : 500).json({ success: false, message: e.user ? e.message : 'Server error, please try again.' });
         }
     });
-    const eligible = (s) => s.entries.filter((e) => !s.winners.some((w) => w.entryId === e.id));
+    // A winner is out for the rest of the raffle, or only for the same round when "rewin" is on.
+    const eligible = (s) => { const r = roundNow(s).i; return s.entries.filter((e) => !s.winners.some((w) => w.entryId === e.id && (!s.game.rewin || (w.round || 0) === r))); };
+    const drawable = (s) => (s.game.online ? eligible(s).filter(online) : eligible(s));
+    const prizeFace = (s) => { let f = openSlots(s).map((i) => ({ id: 'p' + i, name: label(s.prizes[i]) })); while (f.length && f.length < 8) f = f.concat(f); return f; };
     const view = (s) => ({
-        raffle: s.raffle, total: s.total, open: s.open && s.winners.length < s.prizes.length, nextPrize: s.prizes[s.winners.length] || 0,
-        fx: s.fx, spinner: eligible(s).filter((e) => e.id === s.spinner).map((e) => ({ id: e.id, name: e.name }))[0] || null, prizes: s.prizes, spin: s.spin, names: eligible(s).map((e) => ({ id: e.id, name: e.name })),
-        winners: s.winners.map((w) => ({ name: w.name, prize: w.prize })), count: s.entries.length
+        game: s.game, rounds: s.rounds, round: (({ i, size, of, end }) => ({ n: i + 1, of, size, done: size - (end - s.winners.length) }))(roundNow(s)), online: s.entries.filter(online).length, face: s.game.mode === 'two' && eligible(s).some((e) => e.id === s.spinner) && openSlots(s).length ? prizeFace(s) : null,
+        raffle: s.raffle, total: s.total, open: s.open && s.winners.length < s.prizes.length, nextPrize: s.game.order === 'fixed' && s.game.mode === 'classic' ? s.prizes[openSlots(s)[0]] || 0 : 0,
+        fx: s.fx, spinner: eligible(s).filter((e) => e.id === s.spinner).map((e) => ({ id: e.id, name: e.name, online: !s.game.online || online(e) }))[0] || null, prizes: s.prizes, spin: s.spin, names: drawable(s).map((e) => ({ id: e.id, name: e.name })),
+        winners: s.winners.map((w) => ({ name: w.name, prize: w.prize, round: (w.round || 0) + 1 })), count: s.entries.length
     });
     const draw = (s, pick) => {
-        const prize = s.prizes[s.winners.length];
-        if (!prize) fail('No prizes left to draw.');
-        const pool = eligible(s);
-        if (!pool.length) fail('No players yet.');
-        const w = pool[crypto.randomInt(pool.length)];
-        s.spin = { pick: !!pick, id: hex(6), at: Date.now(), winnerId: w.id, name: w.name, prize, // bago bawat spin: random ang tagal, dami ng ikot at pagbagal
+        const slots = openSlots(s);
+        if (!slots.length) fail('No prizes left to draw.');
+        if (!eligible(s).length) fail(s.entries.length ? 'No players left for this round.' : 'No players yet.');
+        const pool = drawable(s);
+        if (!pool.length) fail('No online players right now.');
+        // "Name, then prize" mode: the picked player spins the prize wheel; otherwise the wheel draws a name.
+        const two = s.game.mode === 'two';
+        const mine = two && !pick ? pool.find((e) => e.id === s.spinner) : null;
+        if (two && !mine) pick = true;
+        // drawing a new spinner replaces the previous one, so leave that one out when there are others
+        const others = pick ? pool.filter((e) => e.id !== s.spinner) : [];
+        const from = others.length ? others : pool;
+        const w = mine || from[crypto.randomInt(from.length)];
+        const slot = mine || (!two && s.game.order === 'random') ? slots[crypto.randomInt(slots.length)] : slots[0];
+        const prize = s.prizes[slot];
+        const face = mine ? prizeFace(s) : pool.map((e) => ({ id: e.id, name: e.name }));
+        s.spin = { pick: !!pick, id: hex(6), at: Date.now(), winnerId: mine ? 'p' + slot : w.id, name: w.name, prize: pick ? 0 : prize, // bago bawat spin: random ang tagal, dami ng ikot at pagbagal
             secs: Math.max(5, s.fx.secs - 2 + crypto.randomInt(6)), turns: Math.max(4, Math.round(s.fx.secs * .9) - 3 + crypto.randomInt(8)),
             ease: (35 + crypto.randomInt(16)) / 10, countdown: s.fx.countdown,
             style: s.fx.style === 'random' ? STYLES[crypto.randomInt(STYLES.length)] : s.fx.style,
-            off: (crypto.randomInt(71) - 35) / 100, wheel: pool.map((e) => ({ id: e.id, name: e.name })) };
+            off: (crypto.randomInt(71) - 35) / 100, wheel: face };
         s.open = false;
         s.spinner = pick ? w.id : '';
         if (pick) return; // pipili lang ng mag-i-spin, walang premyong ibinibigay
-        s.winners.push({ entryId: w.id, name: w.name, phone: w.phone, prize, at: s.spin.at, paid: false });
+        s.winners.push({ entryId: w.id, name: w.name, phone: w.phone, prize, slot, round: roundNow(s).i, at: s.spin.at, paid: false });
         s.open = false;
     };
     const busy = (s) => { if (s.spin && Date.now() - s.spin.at < ((s.spin.secs || 7) + (s.spin.countdown ? 3 : 0) + 2) * 1000) fail('The wheel is still spinning.'); };
@@ -75,17 +106,27 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         const me = s.entries.find((e) => e.token === b.token);
         if (!me) fail('Join first before you spin.');
         if (s.spinner ? s.spinner !== me.id : !s.open) fail(s.spinner ? 'It is not your turn to spin.' : 'The host has not opened the spin yet.');
+        seen.set(me.id, Date.now());
+        if (!eligible(s).some((e) => e.id === me.id)) fail('You already won.');
         busy(s); draw(s);
     });
+    // Heartbeat from the player's visible page; nothing is written to storage.
+    route('post', '/roulette/api/ping', [rateLimit('roulette-ping', 30000, 10 * 60 * 1000)], (s, b) => {
+        const me = s.entries.find((e) => e.token === b.token);
+        if (!me) return {};
+        if (b.away) seen.delete(me.id); else seen.set(me.id, Date.now());
+        return { won: !eligible(s).some((e) => e.id === me.id) };
+    }, true);
 
     // Pribado: tanging ang may token (ang mismong phone ng sumali) ang makakakuha ng patunay niya.
     route('post', '/roulette/api/mine', [rateLimit('roulette-mine', 2000, 10 * 60 * 1000)], (s, b) => {
         const me = s.entries.find((e) => e.token === b.token);
-        const w = me && s.winners.find((x) => x.entryId === me.id);
-        return { win: w ? { name: w.name, prize: w.prize, at: w.at, code: codeOf(s, me.id), phone: me.phone.slice(0, 4) + '•••' + me.phone.slice(-4) } : null };
-    });
+        const all = me ? s.winners.filter((x) => x.entryId === me.id) : [];
+        const w = all[all.length - 1];
+        return { win: w ? { name: w.name, prize: w.prize, at: w.at, round: (w.round || 0) + 1, list: all.map((x) => ({ round: (x.round || 0) + 1, prize: x.prize })), code: codeOf(s, me.id), phone: me.phone.slice(0, 4) + '•••' + me.phone.slice(-4) } : null };
+    }, true);
 
-    route('get', '/roulette/api/admin', [requireAdminKey], (s) => ({ ...view(s), entries: s.entries.map(({ token, ...e }) => e), records: s.winners.map((w) => ({ ...w, code: codeOf(s, w.entryId) })), codes: s.codes }));
+    route('get', '/roulette/api/admin', [requireAdminKey], (s) => ({ ...view(s), entries: s.entries.map(({ token, ...e }) => e), records: s.winners.map((w, n) => ({ ...w, n, round: (w.round || 0) + 1, code: codeOf(s, w.entryId) })), codes: s.codes }));
     route('post', '/roulette/api/admin', [requireAdminKey], (s, b) => {
         if (b.action === 'codes') {
             const made = Array.from({ length: Math.min(200, Math.max(1, b.n | 0)) }, () => hex(5).toUpperCase());
@@ -99,22 +140,30 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
             if (!p.length || p.length > 1000 || p.some((x) => !Number.isInteger(x) || x < 50 || (x % 10 !== 0 && x % 10 !== 9))) fail('Each prize must be at least ₱50 and end in 0 or 9.');
             const sum = p.reduce((a, x) => a + x, 0);
             if (sum !== total) fail(`Totals do not match: prizes add up to ₱${sum}, but the fund is ₱${total}.`);
-            s.total = total; s.prizes = p; s.open = false;
+            const rounds = Array.isArray(b.rounds) ? b.rounds.map(Number) : [];
+            if (rounds.length && (rounds.length > 20 || rounds.some((x) => !Number.isInteger(x) || x < 1) || rounds.reduce((a, x) => a + x, 0) !== p.length)) fail(`Winners per round must add up to the number of prizes (${p.length}).`);
+            s.total = total; s.prizes = p; s.rounds = rounds; s.open = false;
         } else if (b.action === 'settings') {
             const secs = Number(b.secs);
             if (!Number.isInteger(secs) || secs < 5 || secs > 30) fail('Spin time must be 5 to 30 seconds.');
             if (b.style !== 'random' && !STYLES.includes(b.style)) fail('Unknown style.');
+            const g = { ...s.game, ...(b.game || {}) };
+            const title = String(g.title || '').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
+            if (!['classic', 'two'].includes(g.mode) || !['fixed', 'random'].includes(g.order) || !THEMES.includes(g.theme)) fail('Unknown game setting.');
+            if (title.length < 2 || title.length > 40) fail('Title must be 2 to 40 characters.');
+            if (g.mode !== s.game.mode) { busy(s); s.spinner = ''; s.open = false; }
             s.fx = { secs, style: b.style, countdown: !!b.countdown };
+            s.game = { mode: g.mode, order: g.order, theme: g.theme, title, online: !!g.online, rewin: !!g.rewin };
         } else if (b.action === 'open') { busy(s); s.open = !!b.open; s.spinner = ''; }
         else if (b.action === 'pick') { busy(s); draw(s, true); }
         else if (b.action === 'assign') {
             busy(s);
-            if (b.id && !eligible(s).some((e) => e.id === b.id)) fail('Not found.');
+            if (b.id && !drawable(s).some((e) => e.id === b.id)) fail('That player is offline or already won.');
             s.spinner = String(b.id || ''); s.open = false;
         }
         else if (b.action === 'spin') { busy(s); draw(s); }
-        else if (b.action === 'paid') { const w = s.winners.find((x) => x.entryId === b.id); if (!w) fail('Not found.'); w.paid = !!b.paid; }
-        else if (b.action === 'reset' && b.confirm === 'RESET') { busy(s); Object.assign(s, fresh(), { raffle: hex(6), fx: s.fx }); }
+        else if (b.action === 'paid') { const w = Number.isInteger(b.n) ? s.winners[b.n] : null; if (!w) fail('Not found.'); w.paid = !!b.paid; }
+        else if (b.action === 'reset' && b.confirm === 'RESET') { busy(s); Object.assign(s, fresh(), { raffle: hex(6), fx: s.fx, game: s.game }); }
         else fail('Unknown action.');
         return {};
     });

@@ -7,7 +7,7 @@
 <h1>🎆 NEW YEAR GIVEAWAY 🎆</h1><main>
 <section id="proof" hidden style="grid-column:1/-1;text-align:center;border-color:var(--g)"><img id="card" alt="Winner card" style="width:100%;max-width:360px;border-radius:14px"><br><button type="button" id="save" data-t="Save as image"></button><div data-t="Screenshot or save this card and send it to the host. You can also press and hold the picture."></div></section>
 <section><div class="wrap"><canvas id="c"></canvas></div><div id="res" aria-live="polite"></div><button class="big" id="spin" disabled>SPIN</button><div id="turn" role="status" style="color:var(--c);text-align:center;font-weight:700"></div><div id="info"></div></section>
-<section><form id="f"><h3 data-t="Join"></h3><input id="code" data-p="Invite code" required><input id="name" data-p="Name" maxlength="40" required><input id="phone" placeholder="09XXXXXXXXX" inputmode="tel" required>
+<section><div id="rules" style="border:1px solid var(--g);border-radius:12px;padding:12px;margin-bottom:12px"></div><form id="f"><h3 data-t="Join"></h3><input id="code" data-p="Invite code" required><input id="name" data-p="Name" maxlength="40" required><input id="phone" placeholder="09XXXXXXXXX" inputmode="tel" required>
 <label><input type="checkbox" id="ok" required> <span data-t="I allow my name and number to be used for this raffle and for sending the GCash prize. Others will see my name."></span></label><button class="big" data-t="Join now"></button></form>
 <p id="msg" role="status"></p><h3 data-t="Winners"></h3><table id="w"></table></section></main>
 <script>
@@ -17,20 +17,48 @@ try { me = JSON.parse(localStorage.getItem('roulette') || '{}'); LANG = localSto
 $('#code').value = new URLSearchParams(location.search).get('c') || '';
 const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json()).catch(() => ({ message: 'No internet, please try again.' }));
 const say = (m) => { note = m; $('#msg').textContent = m ? T(m) : ''; };
+let won = false;
+function rules() {
+    if (!S) return;
+    const g = S.game, many = S.round.of > 1;
+    const items = [T('Keep this page open until the raffle ends. Do not switch apps or lock your screen.')];
+    if (g.online) items.push(T('Only players who are online can be drawn.'));
+    if (many) items.push(`${T('Winners per round')}: ${S.rounds.map((n, i) => `${T('Round')} ${i + 1} = ${n}`).join(', ')}`);
+    items.push(T(many && g.rewin ? 'You can win again in a later round, but only once per round.' : 'Each player can win only once.'));
+    if (g.mode === 'two') items.push(T('If your name comes out, press SPIN YOUR PRIZE.'));
+    const html = `<h3>📌 ${esc(T('Rules before you join'))}</h3><ul style="margin:0;padding-left:20px">${items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
+    if ($('#rules').dataset.v !== html) { $('#rules').innerHTML = html; $('#rules').dataset.v = html; }
+}
+// "I am here" signal: only while this page is on screen. Also asks the phone to keep the screen awake.
+let lock = null;
+async function ping(away) {
+    if (!me.token) { won = false; return; }
+    const body = JSON.stringify({ token: me.token, away });
+    try {
+        const r = await (await fetch('/roulette/api/ping', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true })).json();
+        won = !!r.won;
+        if (!away && (!lock || lock.released)) lock = await navigator.wakeLock?.request('screen');
+    } catch (e) {}
+}
+setInterval(() => { if (!document.hidden) ping(false); }, 8000);
+document.addEventListener('visibilitychange', () => ping(document.hidden));
+addEventListener('pagehide', () => ping(true));
 function turn() {
     if (!S) return;
     const p = S.spinner, mine = !!(p && me.id === p.id), busy = spinW.busy();
     $('#spin').disabled = busy || !me.token || !(p ? mine : S.open);
-    $('#turn').textContent = !p || busy ? '' : mine ? T('Your turn! Press SPIN.') : `${T('Waiting for')} ${p.name}…`;
+    const two = S.game.mode === 'two';
+    $('#spin').textContent = T(two && mine ? 'SPIN YOUR PRIZE' : 'SPIN');
+    $('#turn').textContent = busy ? '' : won && !mine ? T(S.game.rewin && S.round.n < S.round.of ? 'You won this round. Stay online for the next round.' : 'You have already won. Thank you!') : !p ? '' : mine ? T(two ? 'Your turn! Spin for your prize.' : 'Your turn! Press SPIN.') : `${T('Waiting for')} ${p.name}…`;
 }
-function info() { if (S) $('#info').textContent = `${T('Players')}: ${S.count} · ${T('Prize fund')} ${peso(S.total)}` + (S.nextPrize ? ` · ${T('Next prize')} ${peso(S.nextPrize)}` : ''); }
+function info() { if (S) $('#info').textContent = (S.round.of > 1 ? `${T('Round')} ${S.round.n}/${S.round.of} · ` : '') + `${T('Players')}: ${S.count} · ${T('Online')}: ${S.online} · ${T('Prize fund')} ${peso(S.total)}` + (S.nextPrize ? ` · ${T('Next prize')} ${peso(S.nextPrize)}` : ''); }
 function language(l) {
     LANG = l; document.documentElement.lang = l; $('#lang').className = l === 'tl' ? 'tl' : '';
     try { localStorage.setItem('roulette_lang', l); } catch (e) {}
     document.querySelectorAll('[data-l]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.l === l));
     document.querySelectorAll('[data-t]').forEach((x) => { x.textContent = T(x.dataset.t); });
     document.querySelectorAll('[data-p]').forEach((x) => { x.placeholder = T(x.dataset.p); });
-    spinW.refresh(); info(); turn(); card(); say(note);
+    spinW.refresh(); rules(); info(); turn(); card(); say(note);
 }
 document.querySelectorAll('[data-l]').forEach((b) => { b.onclick = () => language(b.dataset.l); });
 let win = null, seenWins = '';
@@ -40,8 +68,10 @@ function card() {
     const bg = g.createLinearGradient(0, 0, 0, 1350); bg.addColorStop(0, '#3b1a7a'); bg.addColorStop(1, '#07061a'); g.fillStyle = bg; g.fillRect(0, 0, 1080, 1350);
     g.strokeStyle = '#ffd24a'; g.lineWidth = 14; g.strokeRect(30, 30, 1020, 1290); g.textAlign = 'center';
     const text = (t, y, size, color) => { g.fillStyle = color; g.font = `900 ${size}px Orbitron,system-ui`; g.fillText(t, 540, y, 960); };
-    text('NEW YEAR GIVEAWAY', 170, 62, '#fff'); text(T('🏆 WINNER!'), 320, 90, '#2ef2ff');
-    text(win.name, 480, 84, '#fff'); text(peso(win.prize), 660, 150, '#ffd24a');
+    text(S.game.title, 170, 62, '#fff'); text(T('🏆 WINNER!'), 320, 90, '#2ef2ff');
+    if (S.round.of > 1) text(`${T('Round')} ${win.round}`, 390, 46, '#eef');
+    text(win.name, 480, 84, '#fff');
+    if (win.list.length > 1) text(`${T('Total')} ${peso(win.list.reduce((a, x) => a + x.prize, 0))} (${win.list.map((x) => `R${x.round} ${peso(x.prize)}`).join(', ')})`, 1220, 38, '#ffd24a'); text(peso(win.prize), 660, 150, '#ffd24a');
     text(T('Referral code'), 800, 40, '#2ef2ff'); text(win.code, 900, 80, '#fff');
     text(win.phone, 1030, 48, '#eef'); text(new Date(win.at).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }), 1130, 38, '#aab');
     $('#card').src = c.toDataURL('image/png');
@@ -60,9 +90,11 @@ async function tick() {
         const s = await (await fetch('/roulette/api/state')).json();
         if (s.success) {
             S = s;
+            const head = `${THEMES[s.game.theme].icon} ${s.game.title} ${THEMES[s.game.theme].icon}`;
+            if ($('h1').textContent !== head) { $('h1').textContent = document.title = head; card(); }
             if (me.token && me.raffle !== s.raffle) { me = {}; localStorage.removeItem('roulette'); say(''); }
-            spinW(s); $('#f').hidden = !!me.token; turn(); info(); proof(s);
-            if (!spinW.busy()) $('#w').innerHTML = s.winners.map((w) => `<tr><td>${esc(w.name)}</td><td>${peso(w.prize)}</td></tr>`).join('');
+            spinW(s); $('#f').hidden = !!me.token; $('#f').closest('section').style.order = me.token ? '' : '-1'; /* rules and join form first until they join */ turn(); info(); rules(); proof(s);
+            if (!spinW.busy()) $('#w').innerHTML = s.winners.map((w) => `<tr><td>${s.round.of > 1 ? `R${w.round} · ` : ''}${esc(w.name)}</td><td>${peso(w.prize)}</td></tr>`).join('');
         }
     } catch (e) {}
     setTimeout(tick, 1500);
@@ -73,8 +105,8 @@ $('#f').onsubmit = async (e) => {
     const r = await post('/roulette/api/join', { code: $('#code').value.trim(), name: $('#name').value, phone: $('#phone').value, consent: $('#ok').checked });
     b.disabled = false;
     say(r.success ? 'You are in! Wait for the spin.' : r.message);
-    if (r.success) { me = { id: r.id, token: r.token, raffle: r.raffle }; try { localStorage.setItem('roulette', JSON.stringify(me)); } catch (x) {} }
+    if (r.success) { me = { id: r.id, token: r.token, raffle: r.raffle }; try { localStorage.setItem('roulette', JSON.stringify(me)); } catch (x) {} ping(false); }
 };
 $('#spin').onclick = async () => { $('#spin').disabled = true; const r = await post('/roulette/api/spin', { token: me.token }); say(r.success ? '' : r.message); };
-language(LANG); tick();
+language(LANG); tick(); ping(document.hidden);
 </script>

@@ -38,12 +38,36 @@ const TL = {
     'Join first before you spin.': 'Sumali muna bago mag-spin.', 'The host has not opened the spin yet.': 'Hindi pa binubuksan ng host ang spin.'
 };
 Object.assign(TL, { '🎯 NEXT SPINNER': '🎯 SUSUNOD NA MAG-I-SPIN', 'spins next!': 'ang mag-i-spin!', 'Your turn! Press SPIN.': 'Ikaw na! Pindutin ang SPIN.', 'Waiting for': 'Hinihintay si', 'It is not your turn to spin.': 'Hindi mo pa turn mag-spin.' });
+Object.assign(TL, { 'SPIN YOUR PRIZE': 'I-SPIN ANG PREMYO MO', 'Your turn! Spin for your prize.': 'Ikaw na! I-spin ang premyo mo.' });
 Object.assign(TL, { 'Save as image': 'I-save bilang larawan', 'Referral code': 'Referral code', 'Screenshot or save this card and send it to the host. You can also press and hold the picture.': 'I-screenshot o i-save ang card at ipadala sa host. Puwede ring pindutin nang matagal ang larawan.' });
+Object.assign(TL, {
+    'Rules before you join': 'Basahin bago sumali',
+    'Keep this page open until the raffle ends. Do not switch apps or lock your screen.': 'Manatili sa page na ito hanggang matapos ang raffle. Huwag lumipat ng app o i-lock ang screen.',
+    'Only players who are online can be drawn.': 'Ang mga online lang ang mabubunot.',
+    'If your name comes out, press SPIN YOUR PRIZE.': 'Kapag lumabas ang pangalan mo, pindutin ang I-SPIN ANG PREMYO MO.',
+    'Each player can win only once.': 'Isang beses lang puwedeng manalo ang bawat isa.',
+    'You can win again in a later round, but only once per round.': 'Puwede kang manalo ulit sa susunod na round, pero isang beses lang bawat round.',
+    'Winners per round': 'Mananalo bawat round', 'Round': 'Round', 'Online': 'Online', 'Total': 'Kabuuan',
+    'You already won.': 'Nanalo ka na.', 'You won this round. Stay online for the next round.': 'Nanalo ka na sa round na ito. Manatiling online para sa susunod.',
+    'You have already won. Thank you!': 'Nanalo ka na. Salamat!',
+    'No online players right now.': 'Walang online na player ngayon.', 'No players left for this round.': 'Wala nang puwedeng bunutin sa round na ito.'
+});
 const T = (s) => (LANG === 'tl' && TL[s]) || s;
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const peso = (n) => '₱' + Number(n).toLocaleString('en-PH');
 let audio = null, muted = true;
+const THEMES = {
+    newyear: { icon: '🎆', back: '#45208a', base: '#07061a', slices: ['#7b2ff7', '#e0186c', '#1173d4', '#0b9b78'] },
+    christmas: { icon: '🎄', back: '#8a1f2b', base: '#06170f', slices: ['#c1121f', '#0b7a3b', '#9d0208', '#146356'] },
+    fiesta: { icon: '🎉', back: '#a3470f', base: '#1a0a05', slices: ['#e85d04', '#d00070', '#0077b6', '#2b9348'] }
+};
+let theme = 'newyear';
+function setTheme(name) {
+    if (!THEMES[name]) return;
+    theme = name;
+    document.body.style.background = `radial-gradient(ellipse at 50% -10%,${THEMES[name].back},transparent 60%),${THEMES[name].base} fixed`;
+}
 function tone(freq, len, delay = 0) {
     if (muted || !audio) return;
     const o = audio.createOscillator(), v = audio.createGain(), t = audio.currentTime + delay;
@@ -80,14 +104,14 @@ function Wheel(canvas, result) {
     const face = document.createElement('canvas'); face.width = face.height = R * 2;
     let faceKey = '';
     function drawFace(n, a) {
-        const key = JSON.stringify(names.map((x) => x.name)) + document.fonts.status;
+        const key = theme + JSON.stringify(names.map((x) => x.name)) + document.fonts.status;
         if (key === faceKey) return;
         faceKey = key;
         const f = face.getContext('2d'); f.clearRect(0, 0, R * 2, R * 2); f.save(); f.translate(R, R);
         const size = Math.max(10, Math.min(30, Math.floor(1700 / n)));
         for (let i = 0; i < n; i++) {
             f.beginPath(); f.moveTo(0, 0); f.arc(0, 0, 396, i * a, (i + 1) * a);
-            f.fillStyle = ['#7b2ff7', '#e0186c', '#1173d4', '#0b9b78'][i === n - 1 && n % 4 === 1 ? 1 : i % 4]; f.fill();
+            f.fillStyle = THEMES[theme].slices[i === n - 1 && n % 4 === 1 ? 1 : i % 4]; f.fill();
             f.lineWidth = n > 80 ? 1 : 3; f.strokeStyle = '#ffd24a99'; f.stroke();
             const who = names[i];
             if (who && n <= 240) { f.save(); f.rotate((i + .5) * a); f.fillStyle = '#fff'; f.textAlign = 'right'; f.textBaseline = 'middle'; f.font = `700 ${size}px Rajdhani,system-ui`; f.fillText(who.name.slice(0, 16), 385, 0); f.restore(); }
@@ -113,7 +137,8 @@ function Wheel(canvas, result) {
     function update(s) {
         const id = s.spin ? s.spin.id : '';
         if (spinning) return;
-        if (first || id === seen || !id) { if (id && Date.now() < hold) return; first = false; seen = id; names = s.names; paint(); return; } // hold: manatili sa nanalo ang pointer
+        if (s.game) setTheme(s.game.theme);
+        if (first || id === seen || !id) { if (id && Date.now() < hold) return; first = false; seen = id; names = s.face || s.names; paint(); return; } // hold: manatili sa nanalo ang pointer
         seen = id; spinning = true; result.textContent = T('Spinning…'); won = null; $('#pop')?.remove();
         const { secs = 7, style = 'classic', off = 0, countdown } = s.spin;
         names = s.spin.wheel;
@@ -139,7 +164,7 @@ function Wheel(canvas, result) {
             flap *= .85; paint();
             if (k < 1) return requestAnimationFrame(frame);
             canvas.style.transform = canvas.style.filter = '';
-            spinning = false; flap = 0; hold = Date.now() + 12000; paint();
+            spinning = false; flap = 0; hold = Date.now() + (s.spin.pick && s.game?.mode === 'two' ? 3000 : 12000); // show the prize wheel soon after a name paint();
             won = s.spin; result.textContent = line(won); announce(won.name, won.prize, won.pick);
         }
         const go = () => { t0 = performance.now(); frame(t0); };
@@ -149,7 +174,7 @@ function Wheel(canvas, result) {
         (function count() {
             $('#pop')?.remove();
             if (!n) return go();
-            document.body.insertAdjacentHTML('beforeend', `<div id="pop"><div><small>${s.spin.pick ? '🎯' : peso(s.spin.prize)}</small>${n}</div></div>`);
+            document.body.insertAdjacentHTML('beforeend', `<div id="pop"><div><small>${s.spin.pick ? '🎯' : '🎁'}</small>${n}</div></div>`);
             tone(440, .25); n--; setTimeout(count, 1000);
         })();
     }
