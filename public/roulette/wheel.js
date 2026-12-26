@@ -97,8 +97,8 @@ function Wheel(canvas, result) {
     const g = canvas.getContext('2d'), R = 440, Q = 2; canvas.width = canvas.height = R * 2 * Q; g.scale(Q, Q); // Q: sharp when zoomed
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     canvas.parentElement.style.overflow = 'hidden'; canvas.style.transformOrigin = '50% 7%'; // zoom around the pointer
-    const zoom = (z) => { focus = z > 1.6; canvas.style.transform = z > 1 && !still ? `scale(${z.toFixed(3)})` : ''; };
-    let seen = null, rot = 0, spinning = false, first = true, names = [], last = -1, flap = 0, hold = 0, won = null, focus = false;
+    const zoom = (z, tilt = 0) => { focus = z > 1.6; if (z <= 1) spot = 0; canvas.style.transform = z > 1 && !still ? `${tilt ? `perspective(900px) rotateX(${tilt.toFixed(2)}deg) ` : ''}scale(${z.toFixed(3)})` : ''; };
+    let seen = null, rot = 0, spinning = false, first = true, names = [], last = -1, flap = 0, hold = 0, won = null, focus = false, spot = 0;
     document.body.insertAdjacentHTML('beforeend', '<button id="snd" type="button"></button>');
     const soundLabel = () => { $('#snd').textContent = (muted ? '🔇 ' : '🔊 ') + T('Sound'); };
     soundLabel();
@@ -127,7 +127,7 @@ function Wheel(canvas, result) {
         circle(436, '#ffb400'); circle(424, '#170f3d');
         for (let i = 0; i < 32; i++) { // marquee lights
             const on = (i + Math.floor(now / (spinning ? 90 : 450))) % 2, t = i * Math.PI / 16;
-            g.beginPath(); g.arc(412 * Math.cos(t), 412 * Math.sin(t), 7, 0, 7); g.shadowColor = '#ffe98a'; g.shadowBlur = on ? 22 : 0; g.fillStyle = on ? '#fff6c2' : '#6b5520'; g.fill(); g.shadowBlur = 0;
+            g.beginPath(); g.arc(412 * Math.cos(t), 412 * Math.sin(t), 7, 0, 7); g.shadowColor = '#ffe98a'; g.shadowBlur = on && !focus ? 22 : 0; g.fillStyle = on ? '#fff6c2' : '#6b5520'; g.fill(); g.shadowBlur = 0;
         }
         g.rotate(rot); drawFace(n, a); g.drawImage(face, -R, -R, R * 2, R * 2);
         const shine = g.createRadialGradient(0, 0, 60, 0, 0, 396); shine.addColorStop(0, '#ffffff44'); shine.addColorStop(.6, '#0000'); shine.addColorStop(1, '#0007'); circle(396, shine);
@@ -135,6 +135,10 @@ function Wheel(canvas, result) {
         g.fillStyle = '#ffd24a'; g.font = '900 30px Orbitron,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(new Date().getMonth() === 11 ? String(new Date().getFullYear() + 1) : String(new Date().getFullYear()), 0, 2);
         g.translate(0, -422); g.rotate(-flap); g.beginPath(); g.moveTo(-28, -16); g.lineTo(28, -16); g.lineTo(0, 62); g.closePath(); g.fillStyle = '#fff'; g.shadowColor = '#ff2e97'; g.shadowBlur = 24; g.fill();
         g.restore();
+        if (spot > 0 && !still) { // spotlight: dim everything away from the pointer
+            const d = g.createRadialGradient(R, 70, 110, R, 70, 560); d.addColorStop(0, '#03020c00'); d.addColorStop(1, `rgba(3,2,12,${(.88 * spot).toFixed(3)})`);
+            g.fillStyle = d; g.fillRect(0, 0, R * 2, R * 2);
+        }
         if (focus && names.length > 1) { g.save(); g.translate(R, R); duel(n, a); g.restore(); }
     }
     // zoomed in: show who is on each side of the dividing line next to the pointer
@@ -164,35 +168,58 @@ function Wheel(canvas, result) {
         const i = names.findIndex((x) => x.id === s.spin.winnerId), a = 2 * Math.PI / (names.length || 8);
         const end = 2 * Math.PI * (s.spin.turns || Math.round(secs * .9)) + 1.5 * Math.PI - (i + .5 + off) * a;
         const out = (k, p) => 1 - Math.pow(1 - k, p);
-        const near = creep ? end - .34 * a : end; // where the fast part stops: still in the neighbouring slice
         const path = {
-            classic: (k) => near * out(k, s.spin.ease || 4),
-            crawl: (k) => near * out(k, 6),
-            fakeout: (k) => k < .8 ? (near - a) * out(k / .8, 4) : k < .9 ? near - a : near - a + a * out((k - .9) / .1, 3),
-            bounce: (k) => k < .85 ? (near + .8 * a) * out(k / .85, 4) : near + .8 * a - .8 * a * (1 - Math.cos(Math.PI * (k - .85) / .15)) / 2
+            classic: (k) => end * out(k, s.spin.ease || 4),
+            crawl: (k) => end * out(k, 6),
+            fakeout: (k) => k < .8 ? (end - a) * out(k / .8, 4) : k < .9 ? end - a : end - a + a * out((k - .9) / .1, 3),
+            bounce: (k) => k < .85 ? (end + .8 * a) * out(k / .85, 4) : end + .8 * a - .8 * a * (1 - Math.cos(Math.PI * (k - .85) / .15)) / 2
         }[style];
+        // suspense: one unbroken motion. Fast part slows to v1, then slow motion loses speed evenly (like real friction) until it rests.
+        const total = secs + creep, slow = creep + 2, fast = total - slow;
+        const dist = Math.min(Math.max(.6, 2.5 * a), 2.5, .25 * end * slow / fast), v1 = 2 * dist / slow, pow = 2.5;
+        const extra = (end - dist - v1 * fast) * (pow + 1) / fast; // starting speed above v1
+        const motion = (t) => {
+            if (t < fast) return v1 * t + extra * fast / (pow + 1) * (1 - Math.pow(1 - t / fast, pow + 1));
+            const left = 1 - Math.min(1, (t - fast) / slow);
+            return end - dist * left * left;
+        };
+        const smooth = (x) => { const u = Math.min(1, Math.max(0, x)); return u * u * (3 - 2 * u); };
         const close = names.length > 40 ? 3 : 2.4; // many players = thinner slices = closer zoom
-        let t0 = 0, beat = 0;
+        // camera styles: picked from the spin id, so host and players see the same one
+        const CAMS = ['cinematic', 'heartbeat', 'tilt3d', 'stages', 'spotlight'];
+        const cam = CAMS[[...String(id)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7) % CAMS.length];
+        function camera(t) {
+            const from = fast - 1.5, span = total - from;
+            const u = smooth((t - from) / (1.5 + slow * .4)), v = Math.min(1, Math.max(0, (t - from) / span));
+            const to = (amount) => 1 + (close - 1) * amount;
+            if (cam === 'heartbeat') { punch += (flap - punch) * .3; return zoom(to(u) * (1 + punch * .2 * u)); } // small punch on every peg, slower as the wheel slows
+            if (cam === 'tilt3d') return zoom(to(u), 16 * u);
+            if (cam === 'stages') return zoom(to(.45 * smooth(v * 3) + .3 * smooth(v * 3 - 1) + .25 * smooth(v * 3 - 1.8))); // far, near, extreme close
+            if (cam === 'spotlight') { spot = u; return zoom(to(.8 * u)); }
+            zoom(to(.85 * u + .15 * v)); // cinematic: push in, then keep creeping closer until it rests
+        }
+        let t0 = 0, beat = 0, punch = 0;
         function frame(t) {
             const passed = Math.max(0, t - t0) / 1000;
-            const k = Math.min(1, passed / secs), c = creep ? Math.min(1, Math.max(0, (passed - secs) / creep)) : 1;
-            const crawling = k >= 1 && c < 1;
-            // small hesitations while crawling, always moving forward
-            rot = k < 1 || !creep ? path(k) : near + (end - near) * (c - Math.sin(c * 6 * Math.PI) / (7 * Math.PI));
-            const tense = (k > .6 && k < 1) || crawling;
-            zoom(creep ? (k < .55 ? 1 : 1 + (close - 1) * Math.min(1, (k - .55) / .4)) : tense ? 1.04 : 1);
+            const k = Math.min(1, passed / total), c = Math.min(1, Math.max(0, (passed - fast) / slow));
+            const crawling = !!creep && c > 0 && k < 1;
+            rot = creep ? motion(passed) : path(k);
+            const tense = k < 1 && (creep ? passed > fast - 1.5 : k > .6);
+            // zoom follows the same clock as the wheel, so it never pauses the spin
+            if (creep) camera(passed); else zoom(tense ? 1.04 : 1);
             canvas.style.filter = tense ? 'drop-shadow(0 0 22px #ff2e97)' : '';
-            if (tense && t > beat) { beat = t + (crawling ? 750 - 350 * c : 900 - 500 * (k - .6) / .4); tone(70, .18); tone(55, .2, .16); navigator.vibrate?.(40); }
+            if (tense && t > beat) { beat = t + (crawling ? 750 - 350 * c : 900 - 500 * Math.max(0, k - .6) / .4); tone(70, .18); tone(55, .2, .16); navigator.vibrate?.(40); }
             const peg = Math.floor((rot + Math.PI / 2) / a);
             if (peg !== last) { last = peg; flap = .35; tone(1200, .04); }
             flap *= .85; paint();
-            if (k < 1 || c < 1) return requestAnimationFrame(frame);
-            canvas.style.filter = '';
+            if (k < 1) return requestAnimationFrame(frame);
+            canvas.style.filter = ''; canvas.style.transition = ''; // smooth zoom-out again
             if (creep) setTimeout(() => { if (!spinning) zoom(1); }, 1800); else zoom(1); // stay close on the line for a moment
             spinning = false; flap = 0; hold = Date.now() + (s.spin.pick && s.game?.mode === 'two' ? 3000 : 12000); // show the prize wheel soon after a name paint();
             won = s.spin; result.textContent = line(won); announce(won.name, won.prize, won.pick);
         }
         zoom(1);
+        canvas.style.transition = 'none'; // zoom is set every frame; a CSS transition would make it lag
         const go = () => { t0 = performance.now(); frame(t0); };
         if (!countdown) return go();
         rot = 0; paint();
