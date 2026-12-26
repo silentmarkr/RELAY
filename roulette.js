@@ -122,7 +122,7 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         const phone = phPhone(b.phone);
         // Same code + same number again (lost connection, cleared data, another browser): give the same entry back.
         const mine = phone && s.entries.find((e) => e.phone === phone && e.id === s.codes[code]);
-        if (mine) return { token: mine.token, id: mine.id, raffle: s.raffle };
+        if (mine) return { token: mine.token, id: mine.id, raffle: s.raffle, nick: shown(mine) };
         if (!Object.prototype.hasOwnProperty.call(s.codes, code) || s.codes[code]) fail('Invalid or already used invite code.');
         if (name.length > 60 || name.split(' ').length < 2) fail('Enter your full GCash name (first and last name).');
         if (!phone) fail('Enter a valid PH mobile number (09XXXXXXXXX).');
@@ -136,7 +136,7 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         const entry = { id: hex(6), token: hex(24), name, nick, phone, at: Date.now() };
         s.entries.push(entry);
         s.codes[code] = entry.id;
-        return { token: entry.token, id: entry.id, raffle: s.raffle };
+        return { token: entry.token, id: entry.id, raffle: s.raffle, nick };
     });
     route('post', '/roulette/api/spin', [rateLimit('roulette-spin', 600, 10 * 60 * 1000)], (s, b) => {
         const me = s.entries.find((e) => e.token === b.token);

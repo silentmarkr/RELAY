@@ -33,7 +33,7 @@
 <script>
 const wheel = Wheel($('#c'), $('#res'));
 let key = sessionStorage.getItem('rk') || '', S = null, loaded = false, timer;
-const say = (m) => { $('#msg').textContent = m || ''; };
+const say = (m, kind = 'error') => { if (m) notify(m, kind); };
 async function api(body) {
     const r = await fetch('/roulette/api/admin', { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'x-roulette-key': encodeURIComponent(key) }, body: body && JSON.stringify(body) });
     const j = await r.json();
@@ -46,7 +46,7 @@ async function tick() {
     try {
         S = await api(); $('#app').hidden = false; $('#login').hidden = true;
         if (testing && (S.open || S.spinner)) { // opened from another tab or device: leave test mode so it can be seen and closed
-            $('#test').checked = false; setTesting(false); say('TEST MODE turned off: the player SPIN was opened.'); return;
+            $('#test').checked = false; setTesting(false); say('TEST MODE turned off: the player SPIN was opened.', 'info'); return;
         }
         if (testing) { timer = setTimeout(tick, 1500); return; }
         wheel(S);
@@ -66,8 +66,18 @@ async function tick() {
     } catch (e) { say(e.message); }
     if (key) timer = setTimeout(tick, 1500);
 }
-const act = async (b) => { try { const r = await api(b); say('OK'); tick(); return r; } catch (e) { say(e.message); } };
-$('#login').onsubmit = (e) => { e.preventDefault(); key = $('#key').value; sessionStorage.setItem('rk', key); say(''); tick(); };
+const done = {
+    settings: (b) => (b.game && Object.keys(b.game).join() === 'order' ? 'Order of winners saved.' : 'Settings saved.'), prizes: () => 'Prizes saved.', remove: () => 'Player removed.',
+    open: (b) => (b.open ? 'Player SPIN is now open.' : 'Player SPIN is closed.'), assign: () => 'Spinner updated.', paid: (b) => (b.paid ? 'Marked as sent.' : 'Marked as not sent.'),
+    restart: () => 'Restarted. All names are back on the wheel.', restore: () => 'Previous list restored.', reset: () => 'New raffle started. Old data erased.'
+};
+const act = async (b) => {
+    const wait = done[b.action] && notify('Saving…', 'loading');
+    try { const r = await api(b); if (done[b.action]) say(done[b.action](b), 'success'); tick(); return r; }
+    catch (e) { say(e.message); }
+    finally { if (wait) wait.remove(); }
+};
+$('#login').onsubmit = (e) => { e.preventDefault(); key = $('#key').value; sessionStorage.setItem('rk', key); const wait = notify('Signing in…', 'loading'); tick().then(() => { wait.remove(); if (key && S) say('Signed in.', 'success'); }); };
 let testing = false, pool = [], turn = 0, chosen = null, given = 0;
 const rnd = (n) => crypto.getRandomValues(new Uint32Array(1))[0] % n;
 function testSpin() {
@@ -93,7 +103,7 @@ $('#test').onchange = async () => {
     if (wheel.busy()) { $('#test').checked = testing; return; }
     if (on) { // close the player SPIN and clear the picked spinner first, so no real prize can be drawn during a test
         $('#test').disabled = $('#spin').disabled = true;
-        try { await api({ action: 'open', open: false }); S = await api(); say('TEST MODE: the player SPIN is closed.'); }
+        try { await api({ action: 'open', open: false }); S = await api(); say('TEST MODE: the player SPIN is closed.', 'info'); }
         catch (e) { $('#test').checked = false; say(e.message); return; }
         finally { $('#test').disabled = $('#spin').disabled = false; }
     } else say('');
@@ -120,7 +130,7 @@ function nice(base, t) {
 }
 function fill(p) {
     if (!p) return say('That total cannot be split into prizes ending in 0 or 9. Use a total ending in 0.');
-    $('#prizes').value = p.join(', '); percent(); say('Lowest is drawn first, the biggest prize last.');
+    $('#prizes').value = p.join(', '); percent(); say('Prizes filled in. Press Save prizes to keep them.', 'info');
 }
 $('#tier').onclick = () => {
     const t = +$('#total').value | 0, n = +$('#n').value | 0, min = +$('#min').value | 0;
@@ -158,7 +168,7 @@ $('#secs').oninput = () => { $('#secsv').textContent = $('#secs').value; };
 $('#savefx').onclick = () => act({ action: 'settings', secs: +$('#secs').value, style: $('#style').value, countdown: $('#cd').checked, suspense: $('#suspense').checked, game: { mode: $('#mode').value, order: $('#order').value, title: $('#title').value, theme: $('#theme').value, online: $('#online').checked, rewin: $('#rewin').checked, sendcard: $('#sendcard').checked, sharednum: $('#sharednum').checked } });
 $('#add').onclick = async () => {
     const r = await act({ action: 'add', list: $('#names').value }); if (!r) return;
-    say(`Added ${r.added} player(s).`);
+    say(`Added ${r.added} player(s).${r.skipped.length ? ` ${r.skipped.length} not added.` : ''}`, r.added ? 'success' : 'error');
     $('#skipped').textContent = r.skipped.length ? `Not added: ${r.skipped.join(' · ')}` : '';
     $('#names').value = r.skipped.map((x) => x.replace(/ \([^()]*\)$/, '')).join('\n'); // keep the ones to fix
 };
@@ -168,8 +178,8 @@ $('#share').onclick = async () => {
     const url = `${location.origin}/roulette?c=${r.made[0]}`; $('#link').value = url;
     try {
         if (navigator.share) await navigator.share({ title: 'New Year Giveaway', text: 'Join the raffle! This link is for you only.', url });
-        else { await navigator.clipboard.writeText(url); say('Link copied. Paste it in Messenger.'); }
-    } catch (e) { $('#link').select(); say('Link is ready. Copy it from the box.'); }
+        else { await navigator.clipboard.writeText(url); say('Link copied. Paste it in Messenger.', 'success'); }
+    } catch (e) { $('#link').select(); say('Link is ready. Copy it from the box.', 'info'); }
 };
 $('#w').onchange = (e) => act({ action: 'paid', n: +e.target.dataset.n, paid: e.target.checked });
 $('#csv').onclick = () => {

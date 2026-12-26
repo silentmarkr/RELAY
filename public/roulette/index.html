@@ -6,7 +6,7 @@
 <div id="lang" role="group" aria-label="Language"><i></i><button type="button" data-l="en">EN</button><button type="button" data-l="tl">TL</button></div>
 <h1>🎆 NEW YEAR GIVEAWAY 🎆</h1><main>
 <section id="proof" hidden style="grid-column:1/-1;text-align:center;border-color:var(--g)"><img id="card" alt="Winner card" style="width:100%;max-width:360px;border-radius:14px"><br><button type="button" id="save" data-t="Save as image"></button><div data-t="Screenshot or save this card and send it to the host. You can also press and hold the picture."></div></section>
-<section class="stage"><div id="hud"></div><div class="wrap"><canvas id="c"></canvas></div><div id="res" aria-live="polite"></div><button class="big" id="spin" disabled>SPIN</button><div id="turn" role="status" style="color:var(--c);text-align:center;font-weight:700"></div><div id="info" class="hide-play"></div></section>
+<section class="stage"><div id="hud"></div><div class="wrap"><canvas id="c"></canvas></div><div id="res" aria-live="polite"></div><div id="me" class="hide-play" hidden style="margin:0 0 8px;padding:10px;border-radius:12px;border:1px solid #4dffa1;color:#4dffa1;text-align:center;font-weight:700"></div><button class="big" id="spin" disabled>SPIN</button><div id="turn" role="status" style="color:var(--c);text-align:center;font-weight:700"></div><div id="info" class="hide-play"></div></section>
 <section><div id="rules" style="border:1px solid var(--g);border-radius:12px;padding:12px;margin-bottom:12px"></div><form id="f"><h3 data-t="Join"></h3><input id="code" data-p="Invite code" required><input id="name" data-p="Full name as in GCash" maxlength="60" autocomplete="name" required><input id="nick" data-p="Code name (shown on the wheel)" maxlength="16" autocomplete="off" required><div style="opacity:.75;font-size:15px" data-t="Everyone will see your code name, not your real name. Do not use your surname or number."></div><input id="phone" placeholder="09XXXXXXXXX" inputmode="tel" required>
 <label><input type="checkbox" id="ok" required> <span data-t="I allow my name and number to be used for this raffle and for sending the GCash prize. Others will see only my code name."></span></label><button class="big" data-t="Join now"></button></form>
 <p id="msg" role="status"></p><h3 data-t="Winners"></h3><table id="w"></table></section></main>
@@ -30,12 +30,13 @@
 <script>
 Object.assign(TL, { 'Code name (shown on the wheel)': 'Code name (lalabas sa roleta)', 'Code name everyone will see': 'Code name na makikita ng lahat', 'Everyone will see your code name, not your real name. Do not use your surname or number.': 'Code name mo ang makikita ng lahat, hindi ang totoong pangalan. Huwag gamitin ang apelyido o number mo.', 'Enter a code name (2–16 characters).': 'Maglagay ng code name (2–16 letra).', 'Your code name must not contain your surname or number.': 'Bawal ang apelyido o number sa code name.', 'That code name is taken. Choose another.': 'May gumagamit na ng code name na iyan. Pumili ng iba.', 'I allow my name and number to be used for this raffle and for sending the GCash prize. Others will see only my code name.': 'Pumapayag akong gamitin ang pangalan at number ko para sa raffle at pag-send ng GCash prize. Code name ko lang ang makikita ng iba.', 'Check your details': 'Suriin ang detalye mo', 'GCash account name': 'Pangalan sa GCash', 'GCash number': 'GCash number', 'Use your real name exactly as registered in your GCash app.': 'Gamitin ang totoong pangalan, kung paano ito naka-register sa GCash app mo.', 'The prize is sent to this number. A wrong number or name can delay or lose your prize.': 'Sa number na ito ipapadala ang premyo. Ang maling number o pangalan ay puwedeng magpaantala o magpawala ng premyo mo.', 'Only your code name is shown on the wheel and winners list. Your real name is for the host.': 'Code name lang ang lalabas sa roleta at listahan ng nanalo. Ang totoong pangalan ay para sa host.', 'You cannot edit these after confirming.': 'Hindi na ito mababago pagkatapos i-confirm.', 'Type your GCash number again': 'I-type ulit ang GCash number mo', 'I checked my GCash app. The name and number are correct.': 'Tiningnan ko sa GCash app ko. Tama ang pangalan at number.', 'Confirm and join': 'I-confirm at sumali', 'Go back and edit': 'Bumalik at itama', 'The numbers do not match.': 'Hindi magkapareho ang number.', 'Please check the box to confirm.': 'Lagyan ng check para makumpirma.', 'Enter your full GCash name (first and last name).': 'Ilagay ang buong pangalan sa GCash (pangalan at apelyido).', 'Full name as in GCash': 'Buong pangalan sa GCash' });
 Object.assign(TL, { 'The host is asking winners to send this card. Save it, then send it to the host only.': 'Hinihingi ng host na ipadala ang card. I-save, tapos sa host lang ipadala.', 'This card has your referral code. Do not post it publicly.': 'May referral code ang card. Huwag i-post sa publiko.', 'Send to host': 'Ipadala sa host', 'Close': 'Isara', 'You have not saved your card yet. Close anyway? You can still find it on this page.': 'Hindi mo pa nase-save ang card. Isara pa rin? Makikita mo pa rin ito sa page na ito.', 'Go back and save': 'Bumalik at i-save', 'Close anyway': 'Isara pa rin' });
+Object.assign(TL, { 'Registering…': 'Nire-register…', 'Registered': 'Naka-register ka na', 'Download started. Check your gallery or Downloads.': 'Nagsimula ang download. Tingnan sa gallery o Downloads.', 'Card shared.': 'Na-share na ang card.' });
 const spinW = Wheel($('#c'), $('#res'));
 let me = {}, S = null, note = '';
 try { me = JSON.parse(localStorage.getItem('roulette') || '{}'); LANG = localStorage.getItem('roulette_lang') === 'tl' ? 'tl' : 'en'; } catch (e) {}
 $('#code').value = new URLSearchParams(location.search).get('c') || '';
 const post = (u, b) => fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json()).catch(() => ({ message: 'No internet, please try again.' }));
-const say = (m) => { note = m; $('#msg').textContent = m ? T(m) : ''; };
+const say = (m, kind = 'error', quiet) => { note = m; $('#msg').textContent = m ? T(m) : ''; if (m && !quiet) notify(m, kind); };
 let won = false;
 function rules() {
     if (!S) return;
@@ -70,6 +71,7 @@ function turn() {
     $('#spin').textContent = T(two && mine ? 'SPIN YOUR PRIZE' : 'SPIN');
     $('#turn').textContent = busy ? '' : won && !mine ? T(S.game.rewin && S.round.n < S.round.of ? 'You won this round. Stay online for the next round.' : 'You have already won. Thank you!') : !p ? '' : mine ? T(two ? 'Your turn! Spin for your prize.' : 'Your turn! Press SPIN.') : `${T('Waiting for')} ${p.name}…`;
 }
+function mine() { $('#me').hidden = !me.token; $('#me').textContent = me.token ? `✓ ${T('Registered')}${me.nick ? `: ${me.nick}` : ''}` : ''; }
 function info() { if (S) $('#info').textContent = (S.round.of > 1 ? `${T('Round')} ${S.round.n}/${S.round.of} · ` : '') + `${T('Players')}: ${S.count} · ${T('Online')}: ${S.online} · ${T('Prize fund')} ${peso(S.total)}` + (S.nextPrize ? ` · ${T('Next prize')} ${peso(S.nextPrize)}` : ''); }
 function language(l) {
     LANG = l; document.documentElement.lang = l; $('#lang').className = l === 'tl' ? 'tl' : '';
@@ -77,7 +79,7 @@ function language(l) {
     document.querySelectorAll('[data-l]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.l === l));
     document.querySelectorAll('[data-t]').forEach((x) => { x.textContent = T(x.dataset.t); });
     document.querySelectorAll('[data-p]').forEach((x) => { x.placeholder = T(x.dataset.p); });
-    spinW.refresh(); rules(); info(); turn(); card(); say(note);
+    spinW.refresh(); rules(); info(); turn(); card(); say(note, 'info', true); mine();
 }
 document.querySelectorAll('[data-l]').forEach((b) => { b.onclick = () => language(b.dataset.l); });
 let win = null, seenWins = '';
@@ -104,7 +106,7 @@ async function proof(s) {
     seenWins = key; win = r.win; $('#proof').hidden = !win; card(); if (win) offer(`${s.raffle}:${win.at}`);
 }
 let saved = false;
-function download() { const a = document.createElement('a'); a.href = $('#card').src; a.download = `winner-${win.code}.png`; document.body.append(a); a.click(); a.remove(); saved = true; }
+function download() { const a = document.createElement('a'); a.href = $('#card').src; a.download = `winner-${win.code}.png`; document.body.append(a); a.click(); a.remove(); saved = true; notify('Download started. Check your gallery or Downloads.', 'info'); }
 $('#save').onclick = download;
 // pop up once per win, after the wheel's own "WINNER" splash is gone
 function offer(key) {
@@ -123,7 +125,7 @@ function offer(key) {
 const file = () => new File([Uint8Array.from(atob($('#card').src.split(',')[1]), (c) => c.charCodeAt(0))], `winner-${win.code}.png`, { type: 'image/png' });
 const askClose = () => { if (saved) return $('#win').close(); $('#wmain').hidden = true; $('#wask').hidden = false; };
 $('#wsave').onclick = download;
-$('#wshare').onclick = async () => { try { await navigator.share({ files: [file()] }); saved = true; } catch (e) {} };
+$('#wshare').onclick = async () => { try { await navigator.share({ files: [file()] }); saved = true; notify('Card shared.', 'success'); } catch (e) {} };
 $('#wclose').onclick = askClose;
 $('#win').addEventListener('cancel', (e) => { e.preventDefault(); askClose(); });
 $('#wback').onclick = () => { $('#wask').hidden = true; $('#wmain').hidden = false; };
@@ -136,7 +138,7 @@ async function tick() {
             const head = `${THEMES[s.game.theme].icon} ${s.game.title} ${THEMES[s.game.theme].icon}`;
             if ($('h1').textContent !== head) { $('h1').textContent = document.title = head; card(); }
             if (me.token && me.raffle !== s.raffle) { me = {}; localStorage.removeItem('roulette'); say(''); }
-            spinW(s); if (!spinW.busy()) $('#hud').innerHTML = [`${T('Round')} ${s.round.n}/${s.round.of}`, `${T('Winners')}: ${s.winners.length}/${s.prizes.length}`, s.nextPrize ? peso(s.nextPrize) : ''].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join(''); $('#f').hidden = !!me.token; $('#f').closest('section').style.order = me.token ? '' : '-1'; /* rules and join form first until they join */ turn(); info(); rules(); proof(s);
+            spinW(s); if (!spinW.busy()) $('#hud').innerHTML = [`${T('Round')} ${s.round.n}/${s.round.of}`, `${T('Winners')}: ${s.winners.length}/${s.prizes.length}`, s.nextPrize ? peso(s.nextPrize) : ''].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join(''); $('#f').hidden = !!me.token; $('#f').closest('section').style.order = me.token ? '' : '-1'; /* rules and join form first until they join */ turn(); info(); rules(); mine(); proof(s);
             if (!spinW.busy()) $('#w').innerHTML = s.winners.map((w) => `<tr><td>${s.round.of > 1 ? `R${w.round} · ` : ''}${esc(w.name)}</td><td>${peso(w.prize)}</td></tr>`).join('');
         }
     } catch (e) {}
@@ -162,10 +164,11 @@ $('#ryes').onclick = async () => {
     $('#rerr').textContent = wrong && T(wrong);
     if (wrong) return;
     $('#ryes').disabled = true; // no double submit
+    const wait = notify('Registering…', 'loading');
     const r = await post('/roulette/api/join', { code: $('#code').value.trim(), name: full(), nick: $('#nick').value.trim(), phone: $('#phone').value, consent: $('#ok').checked });
-    $('#reg').close();
-    say(r.success ? 'You are in! Wait for the spin.' : r.message);
-    if (r.success) { me = { id: r.id, token: r.token, raffle: r.raffle }; try { localStorage.setItem('roulette', JSON.stringify(me)); } catch (x) {} ping(false); }
+    wait.remove(); $('#reg').close();
+    say(r.success ? 'You are in! Wait for the spin.' : r.message, r.success ? 'success' : 'error');
+    if (r.success) { me = { id: r.id, token: r.token, raffle: r.raffle, nick: r.nick }; mine(); try { localStorage.setItem('roulette', JSON.stringify(me)); } catch (x) {} ping(false); }
 };
 $('#spin').onclick = async () => { $('#spin').disabled = true; const r = await post('/roulette/api/spin', { token: me.token }); say(r.success ? '' : r.message); };
 language(LANG); tick(); ping(document.hidden);

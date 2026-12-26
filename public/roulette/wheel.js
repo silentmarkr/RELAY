@@ -22,6 +22,11 @@ table{width:100%;border-collapse:collapse}td{padding:8px 6px;border-bottom:1px s
 #pop div{font:900 clamp(26px,8vw,60px) Orbitron,sans-serif;color:var(--g);text-shadow:0 0 30px #ffb400;animation:in .6s cubic-bezier(.2,1.8,.4,1);overflow-wrap:anywhere}
 #pop small{display:block;font-size:.4em;color:var(--c)}@keyframes in{from{transform:scale(.2);opacity:0}}
 [hidden]{display:none!important}
+#toasts{position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);left:50%;transform:translateX(-50%);width:min(94vw,420px);display:grid;gap:8px;z-index:20;pointer-events:none}
+.toast{--k:var(--c);pointer-events:auto;display:flex;gap:12px;align-items:center;padding:13px 14px;border-radius:14px;background:#0e0b2bf7;border:1px solid var(--k);box-shadow:0 10px 30px #000a,0 0 18px color-mix(in srgb,var(--k) 35%,transparent);animation:drop .25s ease-out;cursor:pointer}
+.toast i{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--k);color:#07061a;font:900 17px system-ui}.toast b{display:block;font:700 12px Orbitron,sans-serif;text-transform:uppercase;letter-spacing:.08em;color:var(--k)}.toast div{min-width:0;overflow-wrap:anywhere}
+.toast.success{--k:#4dffa1}.toast.error{--k:#ff4d7d}.toast.loading i{background:none;border:3px solid #2ef2ff33;border-top-color:var(--c);animation:turn .8s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}@keyframes drop{from{opacity:0;transform:translateY(-14px)}}
+
 #view{position:fixed;left:10px;bottom:10px;z-index:8;display:flex;align-items:center;gap:8px;color:#fff;background:#0c0a26e6;border:1px solid #2ef2ff77;box-shadow:0 0 14px #2ef2ff33;letter-spacing:.08em;text-transform:uppercase}#view svg{width:18px;height:18px;fill:none;stroke:var(--c);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}body{padding-bottom:80px}
 #hud{display:none;justify-content:center;flex-wrap:wrap;gap:8px;margin:8px 0}#hud span{padding:6px 14px;border-radius:30px;background:#050412cc;border:1px solid #2ef2ff55;font-weight:700}
 body:is(.playing,.pinned) :is(h1,#lang,#login,#msg,.hide-play,.panel,main>section:not(.stage)){display:none!important}
@@ -64,6 +69,20 @@ const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const peso = (n) => '₱' + Number(n).toLocaleString('en-PH');
 let audio = null, muted = true;
+// on-screen notice: success, error, info, or loading (stays until removed)
+function notify(text, kind = 'info') {
+    let box = $('#toasts');
+    if (!box) { document.body.insertAdjacentHTML('beforeend', '<div id="toasts" aria-live="polite"></div>'); box = $('#toasts'); }
+    [...box.children].filter((x) => x.dataset.text === text).forEach((x) => x.remove()); // no stacked repeats
+    const [icon, title] = { success: ['✓', 'Success'], error: ['!', 'Not completed'], info: ['i', 'Notice'], loading: ['', 'Please wait'] }[kind];
+    const el = document.createElement('div');
+    el.className = `toast ${kind}`; el.dataset.text = text; el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
+    el.innerHTML = `<i aria-hidden="true">${icon}</i><div><b>${esc(T(title))}</b>${esc(T(text))}</div>`;
+    el.onclick = () => el.remove(); box.append(el);
+    if (kind !== 'loading') setTimeout(() => el.remove(), kind === 'error' ? 7000 : 4500);
+    return el;
+}
+Object.assign(TL, { 'Success': 'Tagumpay', 'Not completed': 'Hindi natuloy', 'Notice': 'Paalala', 'Please wait': 'Sandali lang' });
 const THEMES = {
     newyear: { icon: '🎆', back: '#45208a', base: '#07061a', slices: ['#7b2ff7', '#e0186c', '#1173d4', '#0b9b78'] },
     christmas: { icon: '🎄', back: '#8a1f2b', base: '#06170f', slices: ['#c1121f', '#0b7a3b', '#9d0208', '#146356'] },
