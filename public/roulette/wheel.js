@@ -158,8 +158,8 @@ function Wheel(canvas, result) {
         if (first || id === seen || !id) { if (id && Date.now() < hold) return; first = false; seen = id; names = s.face || s.names; paint(); return; } // hold: manatili sa nanalo ang pointer
         seen = id; spinning = true; result.textContent = T('Spinning…'); won = null; $('#pop')?.remove();
         const { secs = 7, style = 'classic', countdown, creep = 0 } = s.spin;
-        // with the slow finish, the pointer ends just past the dividing line, inside the winner's slice
-        const off = creep ? .36 + ((s.spin.off || 0) + .35) / .7 * .08 : s.spin.off || 0;
+        // slow finish: the pointer ends close to a dividing line, either just after crossing it or just before (short)
+        const off = creep ? (s.spin.short ? -1 : 1) * (.36 + ((s.spin.off || 0) + .35) / .7 * .08) : s.spin.off || 0;
         names = s.spin.wheel;
         const i = names.findIndex((x) => x.id === s.spin.winnerId), a = 2 * Math.PI / (names.length || 8);
         const end = 2 * Math.PI * (s.spin.turns || Math.round(secs * .9)) + 1.5 * Math.PI - (i + .5 + off) * a;

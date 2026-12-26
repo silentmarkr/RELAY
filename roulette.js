@@ -89,7 +89,8 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         s.spin = { pick: !!pick, id: hex(6), at: Date.now(), winnerId: mine ? 'p' + slot : w.id, name: w.name, prize: pick ? 0 : prize, // bago bawat spin: random ang tagal, dami ng ikot at pagbagal
             secs: Math.max(5, s.fx.secs - 2 + crypto.randomInt(6)), turns: Math.max(4, Math.round(s.fx.secs * .9) - 3 + crypto.randomInt(8)),
             ease: (35 + crypto.randomInt(16)) / 10, countdown: s.fx.countdown,
-            creep: s.fx.suspense === false ? 0 : 4 + crypto.randomInt(3), // slow crawl over the dividing line
+            creep: s.fx.suspense === false ? 0 : 4 + crypto.randomInt(3), // slow crawl at the dividing line
+            short: crypto.randomInt(2) === 1, // 50/50: stops just before the line, or just after crossing it
             style: s.fx.style === 'random' ? STYLES[crypto.randomInt(STYLES.length)] : s.fx.style,
             off: (crypto.randomInt(71) - 35) / 100, wheel: face };
         s.open = false;

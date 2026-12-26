@@ -71,7 +71,7 @@ function testSpin() {
     const secs = +$('#secs').value, style = $('#style').value;
     wheel({ names: pool, game: { theme: $('#theme').value }, spin: { id: 't' + (++turn), winnerId: stage === 'prize' ? 'p' + k : w.id, name: w.name, prize: stage === 'name' ? 0 : prizes[k], pick: stage === 'name', wheel: face,
         secs: Math.max(5, secs - 2 + rnd(6)), turns: Math.max(4, Math.round(secs * .9) - 3 + rnd(8)), ease: (35 + rnd(16)) / 10, off: (rnd(71) - 35) / 100,
-        style: style === 'random' ? ['classic', 'crawl', 'fakeout', 'bounce'][rnd(4)] : style, countdown: $('#cd').checked, creep: $('#suspense').checked ? 4 + rnd(3) : 0 } });
+        style: style === 'random' ? ['classic', 'crawl', 'fakeout', 'bounce'][rnd(4)] : style, countdown: $('#cd').checked, creep: $('#suspense').checked ? 4 + rnd(3) : 0, short: rnd(2) === 1 } });
     chosen = stage === 'name' ? w : null;
     if (stage !== 'name') given++;
     $('#spin').textContent = chosen ? `🧪 TEST PRIZE SPIN for ${chosen.name}` : '🧪 TEST SPIN';
