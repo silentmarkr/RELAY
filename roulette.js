@@ -17,7 +17,7 @@ const roundNow = (s) => {
 // prize slots of the current round not yet won (older records without a slot took them in order)
 const openSlots = (s) => s.prizes.map((p, i) => i).filter((i) => i < roundNow(s).end && !s.winners.some((w, n) => (w.slot ?? n) === i));
 const label = (p) => '₱' + p.toLocaleString('en-PH');
-const fresh = () => ({ spinner: '', fx: { secs: 12, style: 'random', countdown: true }, raffle: '1', total: 10000, prizes: [], rounds: [], codes: {}, game: { ...GAME }, entries: [], winners: [], open: false, spin: null });
+const fresh = () => ({ spinner: '', fx: { secs: 12, style: 'random', countdown: true, suspense: true }, raffle: '1', total: 10000, prizes: [], rounds: [], codes: {}, game: { ...GAME }, entries: [], winners: [], open: false, spin: null });
 const phPhone = (v) => { const m = String(v || '').replace(/[\s()-]/g, '').match(/^(?:\+?63|0)(9\d{9})$/); return m ? '0' + m[1] : null; };
 const hex = (n) => crypto.randomBytes(n).toString('hex');
 
@@ -26,7 +26,28 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
     const state = () => loading || (loading = load().then((v) => { const s = Object.assign(fresh(), v || {}); s.game = { ...GAME, ...s.game }; return s; }).catch((e) => { loading = null; throw e; }));
     const fail = (m) => { throw Object.assign(new Error(m), { user: true }); };
     const seen = new Map(); // entry id -> last signal (memory only, rebuilt within seconds after a restart)
-    const online = (e) => Date.now() - (seen.get(e.id) || 0) < AWAY_MS;
+    const online = (e) => !!e.manual || Date.now() // manual players have no phone page, so they always count
+         - (seen.get(e.id) || 0) < AWAY_MS;
+    // Host login: its own password from the ROULETTE_PASSWORD environment variable (any length, even 1 character).
+    // While that variable is not set, the RELAY admin key is used.
+    const wrong = new Map(); // ip -> { n, until }
+    const digest = (v) => crypto.createHash('sha256').update(v).digest();
+    const hostOnly = (req, res, next) => {
+        let given = '';
+        try { given = decodeURIComponent(String(req.headers['x-roulette-key'] || '')); } catch (e) {}
+        const password = String(process.env.ROULETTE_PASSWORD || '');
+        if (!password) { req.headers['x-relay-admin-key'] = given; return requireAdminKey(req, res, next); }
+        const now = Date.now();
+        let f = wrong.get(req.ip);
+        if (f && f.until <= now) { wrong.delete(req.ip); f = null; }
+        if (f && f.n >= 5) return res.status(429).json({ success: false, message: `Too many wrong passwords. Try again in ${Math.ceil((f.until - now) / 60000)} minute(s).` });
+        if (!given || !crypto.timingSafeEqual(digest(given), digest(password))) {
+            if (given) wrong.set(req.ip, { n: (f ? f.n : 0) + 1, until: now + 15 * 60 * 1000 });
+            return res.status(403).json({ success: false, message: 'Wrong roulette password.' });
+        }
+        wrong.delete(req.ip);
+        next();
+    };
     const route = (method, url, guards, fn, quiet) => app[method](url, ...guards, async (req, res) => {
         res.set('Cache-Control', 'no-store');
         try {
@@ -68,6 +89,7 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         s.spin = { pick: !!pick, id: hex(6), at: Date.now(), winnerId: mine ? 'p' + slot : w.id, name: w.name, prize: pick ? 0 : prize, // bago bawat spin: random ang tagal, dami ng ikot at pagbagal
             secs: Math.max(5, s.fx.secs - 2 + crypto.randomInt(6)), turns: Math.max(4, Math.round(s.fx.secs * .9) - 3 + crypto.randomInt(8)),
             ease: (35 + crypto.randomInt(16)) / 10, countdown: s.fx.countdown,
+            creep: s.fx.suspense === false ? 0 : 4 + crypto.randomInt(3), // slow crawl over the dividing line
             style: s.fx.style === 'random' ? STYLES[crypto.randomInt(STYLES.length)] : s.fx.style,
             off: (crypto.randomInt(71) - 35) / 100, wheel: face };
         s.open = false;
@@ -76,7 +98,7 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         s.winners.push({ entryId: w.id, name: w.name, phone: w.phone, prize, slot, round: roundNow(s).i, at: s.spin.at, paid: false });
         s.open = false;
     };
-    const busy = (s) => { if (s.spin && Date.now() - s.spin.at < ((s.spin.secs || 7) + (s.spin.countdown ? 3 : 0) + 2) * 1000) fail('The wheel is still spinning.'); };
+    const busy = (s) => { if (s.spin && Date.now() - s.spin.at < ((s.spin.secs || 7) + (s.spin.creep || 0) + (s.spin.countdown ? 3 : 0) + 2) * 1000) fail('The wheel is still spinning.'); };
 
     const codeOf = (s, id) => Object.keys(s.codes).find((c) => s.codes[c] === id) || '';
     app.get('/roulette', (req, res) => res.sendFile(path.join(__dirname, 'public', 'roulette', 'index.html')));
@@ -126,8 +148,8 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         return { win: w ? { name: w.name, prize: w.prize, at: w.at, round: (w.round || 0) + 1, list: all.map((x) => ({ round: (x.round || 0) + 1, prize: x.prize })), code: codeOf(s, me.id), phone: me.phone.slice(0, 4) + '•••' + me.phone.slice(-4) } : null };
     }, true);
 
-    route('get', '/roulette/api/admin', [requireAdminKey], (s) => ({ ...view(s), entries: s.entries.map(({ token, ...e }) => e), records: s.winners.map((w, n) => ({ ...w, n, round: (w.round || 0) + 1, code: codeOf(s, w.entryId) })), codes: s.codes }));
-    route('post', '/roulette/api/admin', [requireAdminKey], (s, b) => {
+    route('get', '/roulette/api/admin', [hostOnly], (s) => ({ ...view(s), entries: s.entries.map(({ token, ...e }) => e), records: s.winners.map((w, n) => ({ ...w, n, round: (w.round || 0) + 1, code: codeOf(s, w.entryId) })), codes: s.codes }));
+    route('post', '/roulette/api/admin', [hostOnly], (s, b) => {
         if (b.action === 'codes') {
             const made = Array.from({ length: Math.min(200, Math.max(1, b.n | 0)) }, () => hex(5).toUpperCase());
             made.forEach((c) => { s.codes[c] = ''; });
@@ -152,8 +174,36 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
             if (!['classic', 'two'].includes(g.mode) || !['fixed', 'random'].includes(g.order) || !THEMES.includes(g.theme)) fail('Unknown game setting.');
             if (title.length < 2 || title.length > 40) fail('Title must be 2 to 40 characters.');
             if (g.mode !== s.game.mode) { busy(s); s.spinner = ''; s.open = false; }
-            s.fx = { secs, style: b.style, countdown: !!b.countdown };
+            s.fx = { secs, style: b.style, countdown: !!b.countdown, suspense: b.suspense === undefined ? s.fx.suspense !== false : !!b.suspense };
             s.game = { mode: g.mode, order: g.order, theme: g.theme, title, online: !!g.online, rewin: !!g.rewin };
+        } else if (b.action === 'add') {
+            // Host types the players in: one per line, "Name" or "Name, 09XXXXXXXXX" (number optional).
+            const lines = String(b.list || '').split('\n').map((x) => x.trim()).filter(Boolean);
+            if (!lines.length) fail('Type at least one name.');
+            const skipped = [];
+            let added = 0;
+            for (const line of lines) {
+                const tail = line.match(/[\s,;]+(\+?\d[\d\s()-]{6,})$/);
+                const name = (tail ? line.slice(0, tail.index) : line).replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/[,;]+$/, '').trim();
+                const phone = tail ? phPhone(tail[1]) : '';
+                const why = name.length < 2 || name.length > 40 ? 'name must be 2–40 characters'
+                    : phone === null ? 'wrong number'
+                    : phone && s.entries.some((e) => e.phone === phone) ? 'number already listed'
+                    : s.entries.some((e) => e.manual && e.name.toLowerCase() === name.toLowerCase()) ? 'name already listed'
+                    : s.entries.length >= 1000 ? 'list is full' : '';
+                if (why) { skipped.push(`${line} (${why})`); continue; }
+                // the random token is never sent anywhere: without it a request with no token would match this entry
+                s.entries.push({ id: hex(6), token: hex(24), name, phone, at: Date.now(), manual: true });
+                added++;
+            }
+            return { added, skipped };
+        } else if (b.action === 'remove') {
+            busy(s);
+            const i = s.entries.findIndex((e) => e.id === b.id && e.manual);
+            if (i < 0) fail('Not found.');
+            if (s.winners.some((w) => w.entryId === b.id)) fail('This player already won and stays in the records.');
+            s.entries.splice(i, 1);
+            if (s.spinner === b.id) s.spinner = '';
         } else if (b.action === 'open') { busy(s); s.open = !!b.open; s.spinner = ''; }
         else if (b.action === 'pick') { busy(s); draw(s, true); }
         else if (b.action === 'assign') {

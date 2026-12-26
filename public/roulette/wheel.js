@@ -94,20 +94,23 @@ function announce(name, prize, pick) {
 }
 const line = (w) => w.pick ? `🎯 ${w.name} ${T('spins next!')}` : `🎉 ${w.name} — ${peso(w.prize)}!`;
 function Wheel(canvas, result) {
-    const g = canvas.getContext('2d'), R = 440; canvas.width = canvas.height = R * 2;
-    let seen = null, rot = 0, spinning = false, first = true, names = [], last = -1, flap = 0, hold = 0, won = null;
+    const g = canvas.getContext('2d'), R = 440, Q = 2; canvas.width = canvas.height = R * 2 * Q; g.scale(Q, Q); // Q: sharp when zoomed
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    canvas.parentElement.style.overflow = 'hidden'; canvas.style.transformOrigin = '50% 7%'; // zoom around the pointer
+    const zoom = (z) => { focus = z > 1.6; canvas.style.transform = z > 1 && !still ? `scale(${z.toFixed(3)})` : ''; };
+    let seen = null, rot = 0, spinning = false, first = true, names = [], last = -1, flap = 0, hold = 0, won = null, focus = false;
     document.body.insertAdjacentHTML('beforeend', '<button id="snd" type="button"></button>');
     const soundLabel = () => { $('#snd').textContent = (muted ? '🔇 ' : '🔊 ') + T('Sound'); };
     soundLabel();
     $('#snd').onclick = () => { muted = !muted; audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); soundLabel(); tone(880, .15); };
     const circle = (r, fill) => { g.beginPath(); g.arc(0, 0, r, 0, 7); g.fillStyle = fill; g.fill(); };
-    const face = document.createElement('canvas'); face.width = face.height = R * 2;
+    const face = document.createElement('canvas'); face.width = face.height = R * 2 * Q;
     let faceKey = '';
     function drawFace(n, a) {
         const key = theme + JSON.stringify(names.map((x) => x.name)) + document.fonts.status;
         if (key === faceKey) return;
         faceKey = key;
-        const f = face.getContext('2d'); f.clearRect(0, 0, R * 2, R * 2); f.save(); f.translate(R, R);
+        const f = face.getContext('2d'); f.setTransform(Q, 0, 0, Q, 0, 0); f.clearRect(0, 0, R * 2, R * 2); f.save(); f.translate(R, R);
         const size = Math.max(10, Math.min(30, Math.floor(1700 / n)));
         for (let i = 0; i < n; i++) {
             f.beginPath(); f.moveTo(0, 0); f.arc(0, 0, 396, i * a, (i + 1) * a);
@@ -119,19 +122,33 @@ function Wheel(canvas, result) {
         f.restore();
     }
     function paint() {
-        const n = Math.max(names.length, 8), a = 2 * Math.PI / n, now = performance.now();
+        const n = names.length || 8, a = 2 * Math.PI / n, now = performance.now();
         g.clearRect(0, 0, R * 2, R * 2); g.save(); g.translate(R, R);
         circle(436, '#ffb400'); circle(424, '#170f3d');
         for (let i = 0; i < 32; i++) { // marquee lights
             const on = (i + Math.floor(now / (spinning ? 90 : 450))) % 2, t = i * Math.PI / 16;
             g.beginPath(); g.arc(412 * Math.cos(t), 412 * Math.sin(t), 7, 0, 7); g.shadowColor = '#ffe98a'; g.shadowBlur = on ? 22 : 0; g.fillStyle = on ? '#fff6c2' : '#6b5520'; g.fill(); g.shadowBlur = 0;
         }
-        g.rotate(rot); drawFace(n, a); g.drawImage(face, -R, -R);
+        g.rotate(rot); drawFace(n, a); g.drawImage(face, -R, -R, R * 2, R * 2);
         const shine = g.createRadialGradient(0, 0, 60, 0, 0, 396); shine.addColorStop(0, '#ffffff44'); shine.addColorStop(.6, '#0000'); shine.addColorStop(1, '#0007'); circle(396, shine);
         g.rotate(-rot); g.shadowColor = '#ffb400'; g.shadowBlur = 30; circle(78, '#ffd24a'); g.shadowBlur = 0; circle(62, '#170f3d');
         g.fillStyle = '#ffd24a'; g.font = '900 30px Orbitron,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(new Date().getMonth() === 11 ? String(new Date().getFullYear() + 1) : String(new Date().getFullYear()), 0, 2);
         g.translate(0, -422); g.rotate(-flap); g.beginPath(); g.moveTo(-28, -16); g.lineTo(28, -16); g.lineTo(0, 62); g.closePath(); g.fillStyle = '#fff'; g.shadowColor = '#ff2e97'; g.shadowBlur = 24; g.fill();
         g.restore();
+        if (focus && names.length > 1) { g.save(); g.translate(R, R); duel(n, a); g.restore(); }
+    }
+    // zoomed in: show who is on each side of the dividing line next to the pointer
+    function duel(n, a) {
+        const at = ((1.5 * Math.PI - rot) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI), line = Math.round(at / a);
+        const under = Math.floor(at / a) % n;
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        [[(line - 1 + n) % n, -92], [line % n, 92]].forEach(([i, x]) => {
+            const on = i === under;
+            g.fillStyle = on ? '#ffd24a' : '#0c0a26dd'; g.beginPath();
+            if (g.roundRect) g.roundRect(x - 82, -292, 164, 54, 14); else g.rect(x - 82, -292, 164, 54);
+            g.fill();
+            g.fillStyle = on ? '#2a1500' : '#fff'; g.font = '700 30px Rajdhani,system-ui'; g.fillText(names[i].name.slice(0, 20), x, -264, 150);
+        });
     }
     setInterval(() => { if (!spinning) paint(); }, 450);
     function update(s) {
@@ -140,33 +157,42 @@ function Wheel(canvas, result) {
         if (s.game) setTheme(s.game.theme);
         if (first || id === seen || !id) { if (id && Date.now() < hold) return; first = false; seen = id; names = s.face || s.names; paint(); return; } // hold: manatili sa nanalo ang pointer
         seen = id; spinning = true; result.textContent = T('Spinning…'); won = null; $('#pop')?.remove();
-        const { secs = 7, style = 'classic', off = 0, countdown } = s.spin;
+        const { secs = 7, style = 'classic', countdown, creep = 0 } = s.spin;
+        // with the slow finish, the pointer ends just past the dividing line, inside the winner's slice
+        const off = creep ? .36 + ((s.spin.off || 0) + .35) / .7 * .08 : s.spin.off || 0;
         names = s.spin.wheel;
-        const i = names.findIndex((x) => x.id === s.spin.winnerId), a = 2 * Math.PI / Math.max(names.length, 8);
+        const i = names.findIndex((x) => x.id === s.spin.winnerId), a = 2 * Math.PI / (names.length || 8);
         const end = 2 * Math.PI * (s.spin.turns || Math.round(secs * .9)) + 1.5 * Math.PI - (i + .5 + off) * a;
         const out = (k, p) => 1 - Math.pow(1 - k, p);
+        const near = creep ? end - .34 * a : end; // where the fast part stops: still in the neighbouring slice
         const path = {
-            classic: (k) => end * out(k, s.spin.ease || 4),
-            crawl: (k) => end * out(k, 6),
-            fakeout: (k) => k < .8 ? (end - a) * out(k / .8, 4) : k < .9 ? end - a : end - a + a * out((k - .9) / .1, 3),
-            bounce: (k) => k < .85 ? (end + .8 * a) * out(k / .85, 4) : end + .8 * a - .8 * a * (1 - Math.cos(Math.PI * (k - .85) / .15)) / 2
+            classic: (k) => near * out(k, s.spin.ease || 4),
+            crawl: (k) => near * out(k, 6),
+            fakeout: (k) => k < .8 ? (near - a) * out(k / .8, 4) : k < .9 ? near - a : near - a + a * out((k - .9) / .1, 3),
+            bounce: (k) => k < .85 ? (near + .8 * a) * out(k / .85, 4) : near + .8 * a - .8 * a * (1 - Math.cos(Math.PI * (k - .85) / .15)) / 2
         }[style];
+        const close = names.length > 40 ? 3 : 2.4; // many players = thinner slices = closer zoom
         let t0 = 0, beat = 0;
         function frame(t) {
-            const k = Math.min(1, Math.max(0, (t - t0) / (secs * 1000)));
-            rot = path(k);
-            const tense = k > .6 && k < 1;
-            canvas.style.transform = tense ? 'scale(1.04)' : '';
+            const passed = Math.max(0, t - t0) / 1000;
+            const k = Math.min(1, passed / secs), c = creep ? Math.min(1, Math.max(0, (passed - secs) / creep)) : 1;
+            const crawling = k >= 1 && c < 1;
+            // small hesitations while crawling, always moving forward
+            rot = k < 1 || !creep ? path(k) : near + (end - near) * (c - Math.sin(c * 6 * Math.PI) / (7 * Math.PI));
+            const tense = (k > .6 && k < 1) || crawling;
+            zoom(creep ? (k < .55 ? 1 : 1 + (close - 1) * Math.min(1, (k - .55) / .4)) : tense ? 1.04 : 1);
             canvas.style.filter = tense ? 'drop-shadow(0 0 22px #ff2e97)' : '';
-            if (tense && t > beat) { beat = t + 900 - 500 * (k - .6) / .4; tone(70, .18); tone(55, .2, .16); navigator.vibrate?.(40); }
+            if (tense && t > beat) { beat = t + (crawling ? 750 - 350 * c : 900 - 500 * (k - .6) / .4); tone(70, .18); tone(55, .2, .16); navigator.vibrate?.(40); }
             const peg = Math.floor((rot + Math.PI / 2) / a);
             if (peg !== last) { last = peg; flap = .35; tone(1200, .04); }
             flap *= .85; paint();
-            if (k < 1) return requestAnimationFrame(frame);
-            canvas.style.transform = canvas.style.filter = '';
+            if (k < 1 || c < 1) return requestAnimationFrame(frame);
+            canvas.style.filter = '';
+            if (creep) setTimeout(() => { if (!spinning) zoom(1); }, 1800); else zoom(1); // stay close on the line for a moment
             spinning = false; flap = 0; hold = Date.now() + (s.spin.pick && s.game?.mode === 'two' ? 3000 : 12000); // show the prize wheel soon after a name paint();
             won = s.spin; result.textContent = line(won); announce(won.name, won.prize, won.pick);
         }
+        zoom(1);
         const go = () => { t0 = performance.now(); frame(t0); };
         if (!countdown) return go();
         rot = 0; paint();
@@ -179,7 +205,7 @@ function Wheel(canvas, result) {
         })();
     }
     update.busy = () => spinning;
-    update.reset = () => { first = true; hold = 0; won = null; result.textContent = ''; $('#pop')?.remove(); };
+    update.reset = () => { first = true; hold = 0; won = null; result.textContent = ''; zoom(1); $('#pop')?.remove(); };
     update.refresh = () => { soundLabel(); if (spinning) result.textContent = T('Spinning…'); else if (won) result.textContent = line(won); };
     return update;
 }
