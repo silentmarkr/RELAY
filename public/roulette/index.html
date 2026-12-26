@@ -92,7 +92,7 @@ function card() {
     text(S.game.title, 170, 62, '#fff'); text(T('🏆 WINNER!'), 320, 90, '#2ef2ff');
     if (S.round.of > 1) text(`${T('Round')} ${win.round}`, 390, 46, '#eef');
     text(win.name, 480, 72, '#fff'); if (win.nick) text(`🎭 ${win.nick}`, 535, 40, '#aab');
-    if (win.list.length > 1) text(`${T('Total')} ${peso(win.list.reduce((a, x) => a + x.prize, 0))} (${win.list.map((x) => `R${x.round} ${peso(x.prize)}`).join(', ')})`, 1220, 38, '#ffd24a'); text(peso(win.prize), 660, 150, '#ffd24a');
+    if (win.list.length > 1) text(`${T('Total')} ${peso(win.list.reduce((a, x) => a + x.prize, 0))} (${win.list.map((x) => `${x.game > 1 ? `G${x.game} ` : ''}R${x.round} ${peso(x.prize)}`).join(', ')})`, 1220, 38, '#ffd24a'); text(peso(win.prize), 660, 150, '#ffd24a');
     text(T('Referral code'), 800, 40, '#2ef2ff'); text(win.code, 900, 80, '#fff');
     text(win.phone, 1030, 48, '#eef'); text(new Date(win.at).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }), 1130, 38, '#aab');
     $('#card').src = c.toDataURL('image/png');
@@ -139,7 +139,7 @@ async function tick() {
             if ($('h1').textContent !== head) { $('h1').textContent = document.title = head; card(); }
             if (me.token && me.raffle !== s.raffle) { me = {}; localStorage.removeItem('roulette'); say(''); }
             spinW(s); if (!spinW.busy()) $('#hud').innerHTML = [`${T('Round')} ${s.round.n}/${s.round.of}`, `${T('Winners')}: ${s.winners.length}/${s.prizes.length}`, s.nextPrize ? peso(s.nextPrize) : ''].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join(''); $('#f').hidden = !!me.token; $('#f').closest('section').style.order = me.token ? '' : '-1'; /* rules and join form first until they join */ turn(); info(); rules(); mine(); proof(s);
-            if (!spinW.busy()) $('#w').innerHTML = s.winners.map((w) => `<tr><td>${s.round.of > 1 ? `R${w.round} · ` : ''}${esc(w.name)}</td><td>${peso(w.prize)}</td></tr>`).join('');
+            if (!spinW.busy()) $('#w').innerHTML = s.winners.map((w) => `<tr><td>${w.game > 1 ? `G${w.game} ` : ''}${s.round.of > 1 || w.game > 1 ? `R${w.round} · ` : ''}${esc(w.name)}</td><td>${peso(w.prize)}</td></tr>`).join('');
         }
     } catch (e) {}
     setTimeout(tick, 1500);

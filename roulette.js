@@ -21,8 +21,11 @@ const openSlots = (s) => sequence(s).filter((i, at) => at < roundNow(s).end && !
 // Public screens get the first name only; other words keep their first and last letter ("Juan D**a C**z"). Masked here so full names never leave the server.
 const mask = (name) => String(name).split(' ').map((word, i) => { const c = Array.from(word); return !i ? word : c.length < 3 ? c[0] + '*' : c[0] + '*'.repeat(c.length - 2) + c[c.length - 1]; }).join(' ');
 const shown = (e) => e.nick || mask(e.name); // players without a code name (manual or older) show the masked name
+// winners of earlier games (before a Restart) stay on the list; s.winners holds only the current game
+const allWins = (s) => [...s.past, ...s.winners];
+const shownRound = (w) => (w.shown ?? w.round ?? 0) + 1;
 const label = (p) => '₱' + p.toLocaleString('en-PH');
-const fresh = () => ({ spinner: '', fx: { secs: 12, style: 'random', countdown: true, suspense: true }, raffle: '1', total: 10000, prizes: [], rounds: [], codes: {}, game: { ...GAME }, entries: [], winners: [], open: false, spin: null, backups: [] });
+const fresh = () => ({ spinner: '', fx: { secs: 12, style: 'random', countdown: true, suspense: true }, raffle: '1', total: 10000, prizes: [], rounds: [], codes: {}, game: { ...GAME }, entries: [], winners: [], past: [], base: 0, gameNo: 1, open: false, spin: null, backups: [] });
 const phPhone = (v) => { const m = String(v || '').replace(/[\s()-]/g, '').match(/^(?:\+?63|0)(9\d{9})$/); return m ? '0' + m[1] : null; };
 const hex = (n) => crypto.randomBytes(n).toString('hex');
 
@@ -69,10 +72,10 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
     const drawable = (s) => (s.game.online ? eligible(s).filter(online) : eligible(s));
     const prizeFace = (s) => { let f = openSlots(s).map((i) => ({ id: 'p' + i, name: label(s.prizes[i]) })); while (f.length && f.length < 8) f = f.concat(f); return f; };
     const view = (s) => ({
-        game: s.game, rounds: s.rounds, round: (({ i, size, of, end }) => ({ n: i + 1, of, size, done: size - (end - s.winners.length) }))(roundNow(s)), online: s.entries.filter(online).length, face: s.game.mode === 'two' && eligible(s).some((e) => e.id === s.spinner) && openSlots(s).length ? prizeFace(s) : null,
+        game: s.game, rounds: s.rounds, round: (({ i, size, of, end }) => ({ n: s.base + i + 1, of: s.base + of, size, done: size - (end - s.winners.length) }))(roundNow(s)), online: s.entries.filter(online).length, face: s.game.mode === 'two' && eligible(s).some((e) => e.id === s.spinner) && openSlots(s).length ? prizeFace(s) : null,
         raffle: s.raffle, total: s.total, open: s.open && s.winners.length < s.prizes.length, nextPrize: s.game.order !== 'random' && s.game.mode === 'classic' ? s.prizes[openSlots(s)[0]] || 0 : 0,
         fx: s.fx, spinner: eligible(s).filter((e) => e.id === s.spinner).map((e) => ({ id: e.id, name: shown(e), online: !s.game.online || online(e) }))[0] || null, prizes: s.prizes, spin: s.spin && { ...s.spin, name: s.spin.show || mask(s.spin.name), wheel: s.spin.wheel.map((x) => (String(x.id).startsWith('p') ? x : { id: x.id, name: shown(s.entries.find((e) => e.id === x.id) || x) })) }, names: drawable(s).map((e) => ({ id: e.id, name: shown(e) })),
-        winners: s.winners.map((w) => ({ name: shown(w), prize: w.prize, round: (w.round || 0) + 1 })), count: s.entries.length
+        winners: allWins(s).map((w) => ({ name: shown(w), prize: w.prize, round: shownRound(w), game: w.game || 1 })), count: s.entries.length
     });
     const draw = (s, pick) => {
         const slots = openSlots(s);
@@ -101,13 +104,13 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         s.open = false;
         s.spinner = pick ? w.id : '';
         if (pick) return; // pipili lang ng mag-i-spin, walang premyong ibinibigay
-        s.winners.push({ entryId: w.id, name: w.name, nick: w.nick, phone: w.phone, prize, slot, round: roundNow(s).i, at: s.spin.at, paid: false });
+        s.winners.push({ entryId: w.id, name: w.name, nick: w.nick, phone: w.phone, prize, slot, round: roundNow(s).i, shown: s.base + roundNow(s).i, game: s.gameNo, at: s.spin.at, paid: false });
         s.open = false;
     };
     const busy = (s) => { if (s.spin && Date.now() - s.spin.at < ((s.spin.secs || 7) + (s.spin.creep || 0) + (s.spin.countdown ? 3 : 0) + 2) * 1000) fail('The wheel is still spinning.'); };
 
     // copy kept before a restart or erase, so names and winner records can be brought back (last 5)
-    const keep = (s) => [...(s.backups || []), JSON.parse(JSON.stringify({ raffle: s.raffle, total: s.total, prizes: s.prizes, rounds: s.rounds, codes: s.codes, entries: s.entries, winners: s.winners }))].slice(-5);
+    const keep = (s) => [...(s.backups || []), JSON.parse(JSON.stringify({ raffle: s.raffle, total: s.total, prizes: s.prizes, rounds: s.rounds, codes: s.codes, entries: s.entries, winners: s.winners, past: s.past, base: s.base, gameNo: s.gameNo }))].slice(-5);
 
     const codeOf = (s, id) => Object.keys(s.codes).find((c) => s.codes[c] === id) || '';
     app.get('/roulette', (req, res) => res.sendFile(path.join(__dirname, 'public', 'roulette', 'index.html')));
@@ -157,12 +160,12 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
     // Pribado: tanging ang may token (ang mismong phone ng sumali) ang makakakuha ng patunay niya.
     route('post', '/roulette/api/mine', [rateLimit('roulette-mine', 2000, 10 * 60 * 1000)], (s, b) => {
         const me = s.entries.find((e) => e.token === b.token);
-        const all = me ? s.winners.filter((x) => x.entryId === me.id) : [];
+        const all = me ? allWins(s).filter((x) => x.entryId === me.id) : [];
         const w = all[all.length - 1];
-        return { win: w ? { name: w.name, nick: w.nick || '', prize: w.prize, at: w.at, round: (w.round || 0) + 1, list: all.map((x) => ({ round: (x.round || 0) + 1, prize: x.prize })), code: codeOf(s, me.id), phone: me.phone.slice(0, 4) + '•••' + me.phone.slice(-4) } : null };
+        return { win: w ? { name: w.name, nick: w.nick || '', prize: w.prize, at: w.at, round: shownRound(w), list: all.map((x) => ({ game: x.game || 1, round: shownRound(x), prize: x.prize })), code: codeOf(s, me.id), phone: me.phone.slice(0, 4) + '•••' + me.phone.slice(-4) } : null };
     }, true);
 
-    route('get', '/roulette/api/admin', [hostOnly], (s) => ({ ...view(s), entries: s.entries.map(({ token, ...e }) => e), records: s.winners.map((w, n) => ({ ...w, n, round: (w.round || 0) + 1, code: codeOf(s, w.entryId) })), codes: s.codes, backups: (s.backups || []).length }));
+    route('get', '/roulette/api/admin', [hostOnly], (s) => ({ ...view(s), entries: s.entries.map(({ token, ...e }) => e), records: allWins(s).map((w, n) => ({ ...w, n, round: shownRound(w), game: w.game || 1, code: codeOf(s, w.entryId) })), codes: s.codes, backups: (s.backups || []).length }));
     route('post', '/roulette/api/admin', [hostOnly], (s, b) => {
         if (b.action === 'codes') {
             const made = Array.from({ length: Math.min(200, Math.max(1, b.n | 0)) }, () => hex(5).toUpperCase());
@@ -215,7 +218,7 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
             busy(s);
             const i = s.entries.findIndex((e) => e.id === b.id && e.manual);
             if (i < 0) fail('Not found.');
-            if (s.winners.some((w) => w.entryId === b.id)) fail('This player already won and stays in the records.');
+            if (allWins(s).some((w) => w.entryId === b.id)) fail('This player already won and stays in the records.');
             s.entries.splice(i, 1);
             if (s.spinner === b.id) s.spinner = '';
         } else if (b.action === 'open') { busy(s); s.open = !!b.open; s.spinner = ''; }
@@ -226,20 +229,30 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
             s.spinner = String(b.id || ''); s.open = false;
         }
         else if (b.action === 'spin') { busy(s); draw(s); }
-        else if (b.action === 'paid') { const w = Number.isInteger(b.n) ? s.winners[b.n] : null; if (!w) fail('Not found.'); w.paid = !!b.paid; }
-        else if (b.action === 'restart') { // same players and links, everyone goes back on the wheel
+        else if (b.action === 'paid') { const w = Number.isInteger(b.n) ? allWins(s)[b.n] : null; if (!w) fail('Not found.'); w.paid = !!b.paid; }
+        else if (b.action === 'restart') { // play again: same prizes from round 1; everyone goes back on the wheel, the winners list is kept
             busy(s);
             if (!s.winners.length) fail('No winners yet, all names are already in.');
-            Object.assign(s, { backups: keep(s), winners: [], spin: null, spinner: '', open: false });
+            Object.assign(s, { backups: keep(s), past: allWins(s), winners: [], base: 0, gameNo: s.gameNo + 1, spin: null, spinner: '', open: false });
+        }
+        else if (b.action === 'another') { // one more round after the last one, with the last round's prizes (editable before spinning)
+            busy(s);
+            if (!s.winners.length || s.winners.length < s.prizes.length) fail('Finish all the prizes first.');
+            const last = roundList(s), prizes = s.prizes.slice(-last[last.length - 1]);
+            Object.assign(s, { backups: keep(s), past: allWins(s), winners: [], base: s.base + last.length, prizes, total: prizes.reduce((a, x) => a + x, 0), rounds: [], spin: null, spinner: '', open: false });
         }
         else if (b.action === 'restore') {
             busy(s);
             if (s.winners.length) fail('There are winners now. Press Restart first, then restore.');
             const old = (s.backups || []).pop();
             if (!old) fail('Nothing to restore.');
+            // "sent" marks made after the Restart must survive the restore
+            const paid = new Set(s.past.filter((w) => w.paid).map((w) => w.entryId + ':' + w.at));
+            const unpaid = new Set(s.past.filter((w) => !w.paid).map((w) => w.entryId + ':' + w.at));
+            for (const w of [...(old.past || []), ...old.winners]) { const k = w.entryId + ':' + w.at; if (paid.has(k)) w.paid = true; else if (unpaid.has(k)) w.paid = false; }
             // keep anyone added after the backup was made
             const added = s.entries.filter((e) => !old.entries.some((o) => o.id === e.id || (e.phone && o.phone === e.phone && o.name.toLowerCase() === e.name.toLowerCase()) || (e.manual && o.manual && o.name.toLowerCase() === e.name.toLowerCase())));
-            Object.assign(s, old, { entries: old.entries.concat(added), codes: { ...s.codes, ...old.codes }, spin: null, spinner: '', open: false });
+            Object.assign(s, { past: [], base: 0, gameNo: 1 }, old, { entries: old.entries.concat(added), codes: { ...s.codes, ...old.codes }, spin: null, spinner: '', open: false });
         }
         else if (b.action === 'reset' && b.confirm === 'RESET') {
             busy(s);
