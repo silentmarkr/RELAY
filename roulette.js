@@ -34,7 +34,9 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         const pool = eligible(s);
         if (!pool.length) fail('No players yet.');
         const w = pool[crypto.randomInt(pool.length)];
-        s.spin = { pick: !!pick, id: hex(6), at: Date.now(), winnerId: w.id, name: w.name, prize, secs: s.fx.secs, countdown: s.fx.countdown,
+        s.spin = { pick: !!pick, id: hex(6), at: Date.now(), winnerId: w.id, name: w.name, prize, // bago bawat spin: random ang tagal, dami ng ikot at pagbagal
+            secs: Math.max(5, s.fx.secs - 2 + crypto.randomInt(6)), turns: Math.max(4, Math.round(s.fx.secs * .9) - 3 + crypto.randomInt(8)),
+            ease: (35 + crypto.randomInt(16)) / 10, countdown: s.fx.countdown,
             style: s.fx.style === 'random' ? STYLES[crypto.randomInt(STYLES.length)] : s.fx.style,
             off: (crypto.randomInt(71) - 35) / 100, wheel: pool.map((e) => ({ id: e.id, name: e.name })) };
         s.open = false;
@@ -45,6 +47,7 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
     };
     const busy = (s) => { if (s.spin && Date.now() - s.spin.at < ((s.spin.secs || 7) + (s.spin.countdown ? 3 : 0) + 2) * 1000) fail('The wheel is still spinning.'); };
 
+    const codeOf = (s, id) => Object.keys(s.codes).find((c) => s.codes[c] === id) || '';
     app.get('/roulette', (req, res) => res.sendFile(path.join(__dirname, 'public', 'roulette', 'index.html')));
     app.get('/roulette/app', (req, res) => res.sendFile(path.join(__dirname, 'public', 'roulette', 'app.html')));
     app.get('/roulette/icon.svg', (req, res) => res.sendFile(path.join(__dirname, 'public', 'roulette', 'icon.svg')));
@@ -53,8 +56,11 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
     route('get', '/roulette/api/state', [], (s) => view(s));
     route('post', '/roulette/api/join', [rateLimit('roulette-join', 400, 10 * 60 * 1000)], (s, b) => {
         const code = String(b.code || '').toUpperCase();
-        const name = String(b.name || '').replace(/\s+/g, ' ').trim();
+        const name = String(b.name || '').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim(); // no hidden or text-direction characters
         const phone = phPhone(b.phone);
+        // Same code + same number again (lost connection, cleared data, another browser): give the same entry back.
+        const mine = phone && s.entries.find((e) => e.phone === phone && e.id === s.codes[code]);
+        if (mine) return { token: mine.token, id: mine.id, raffle: s.raffle };
         if (!Object.prototype.hasOwnProperty.call(s.codes, code) || s.codes[code]) fail('Invalid or already used invite code.');
         if (name.length < 2 || name.length > 40) fail('Enter your name (2–40 characters).');
         if (!phone) fail('Enter a valid PH mobile number (09XXXXXXXXX).');
@@ -72,7 +78,14 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         busy(s); draw(s);
     });
 
-    route('get', '/roulette/api/admin', [requireAdminKey], (s) => ({ ...view(s), entries: s.entries.map(({ token, ...e }) => e), records: s.winners, codes: s.codes }));
+    // Pribado: tanging ang may token (ang mismong phone ng sumali) ang makakakuha ng patunay niya.
+    route('post', '/roulette/api/mine', [rateLimit('roulette-mine', 2000, 10 * 60 * 1000)], (s, b) => {
+        const me = s.entries.find((e) => e.token === b.token);
+        const w = me && s.winners.find((x) => x.entryId === me.id);
+        return { win: w ? { name: w.name, prize: w.prize, at: w.at, code: codeOf(s, me.id), phone: me.phone.slice(0, 4) + '•••' + me.phone.slice(-4) } : null };
+    });
+
+    route('get', '/roulette/api/admin', [requireAdminKey], (s) => ({ ...view(s), entries: s.entries.map(({ token, ...e }) => e), records: s.winners.map((w) => ({ ...w, code: codeOf(s, w.entryId) })), codes: s.codes }));
     route('post', '/roulette/api/admin', [requireAdminKey], (s, b) => {
         if (b.action === 'codes') {
             const made = Array.from({ length: Math.min(200, Math.max(1, b.n | 0)) }, () => hex(5).toUpperCase());
@@ -83,7 +96,7 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
             if (s.winners.length) fail('There are winners already. Reset before changing prizes.');
             const total = Number(b.total);
             const p = Array.isArray(b.prizes) ? b.prizes.map(Number) : [];
-            if (!p.length || p.length > 1000 || p.some((x) => !Number.isInteger(x) || x < 1)) fail('Each prize must be a whole peso amount above 0.');
+            if (!p.length || p.length > 1000 || p.some((x) => !Number.isInteger(x) || x < 50 || (x % 10 !== 0 && x % 10 !== 9))) fail('Each prize must be at least ₱50 and end in 0 or 9.');
             const sum = p.reduce((a, x) => a + x, 0);
             if (sum !== total) fail(`Totals do not match: prizes add up to ₱${sum}, but the fund is ₱${total}.`);
             s.total = total; s.prizes = p; s.open = false;
@@ -101,7 +114,7 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         }
         else if (b.action === 'spin') { busy(s); draw(s); }
         else if (b.action === 'paid') { const w = s.winners.find((x) => x.entryId === b.id); if (!w) fail('Not found.'); w.paid = !!b.paid; }
-        else if (b.action === 'reset' && b.confirm === 'RESET') Object.assign(s, fresh(), { raffle: hex(6), fx: s.fx });
+        else if (b.action === 'reset' && b.confirm === 'RESET') { busy(s); Object.assign(s, fresh(), { raffle: hex(6), fx: s.fx }); }
         else fail('Unknown action.');
         return {};
     });

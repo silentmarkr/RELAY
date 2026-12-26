@@ -5,7 +5,7 @@
 <p id="msg" role="status" style="text-align:center"></p>
 <main id="app" hidden>
 <section><div class="wrap"><canvas id="c"></canvas></div><div id="res" aria-live="polite"></div><button class="big" id="spin">SPIN NOW</button><button class="big" id="pick">🎯 PICK A SPINNER</button><label>Or choose who spins<select id="who"></select></label><button class="big" id="open"></button><div id="info"></div></section>
-<section><h3>Prizes</h3><label>Total prize fund<input id="total" type="number" value="10000"></label><label>Number of winners<input id="n" type="number" value="5" min="1"></label><button id="split">Split equally</button>
+<section><h3>Prizes</h3><label><input id="test" type="checkbox" autocomplete="off"> 🧪 TEST MODE (random names, nothing is saved, players see nothing)</label><br><label>Total prize fund<input id="total" type="number" value="10000"></label><label>Number of winners<input id="n" type="number" value="5" min="1"></label><label>Lowest prize (min ₱50)<input id="min" type="number" value="50" min="50"></label><button id="tier">Split lowest → highest</button><button id="split">Split equally</button><div id="pct" style="color:var(--c)"></div>
 <label>Amount per spin, in order (editable)<textarea id="prizes" rows="3" placeholder="5000, 2000, 1000, 1000, 1000"></textarea></label><button id="save">Save prizes</button></section>
 <section><h3>⚙️ Spin settings</h3><label>Spin time: <b id="secsv">12</b> seconds<input id="secs" type="range" min="5" max="30" value="12"></label>
 <label>Stopping style<select id="style"><option value="random">Random (surprise)</option><option value="classic">Classic</option><option value="crawl">Slow crawl</option><option value="fakeout">Fake stop</option><option value="bounce">Overshoot and return</option></select></label>
@@ -27,27 +27,87 @@ async function api(body) {
 async function tick() {
     clearTimeout(timer); if (!key) return;
     try {
-        S = await api(); $('#app').hidden = false; $('#login').hidden = true; wheel(S);
+        S = await api(); $('#app').hidden = false; $('#login').hidden = true;
+        if (testing && (S.open || S.spinner)) { // opened from another tab or device: leave test mode so it can be seen and closed
+            $('#test').checked = false; setTesting(false); say('TEST MODE turned off: the player SPIN was opened.'); return;
+        }
+        if (testing) { timer = setTimeout(tick, 1500); return; }
+        wheel(S);
         if (!loaded) { loaded = true; $('#total').value = S.total; $('#prizes').value = S.prizes.join(', '); $('#secs').value = $('#secsv').textContent = S.fx.secs; $('#style').value = S.fx.style; $('#cd').checked = S.fx.countdown; }
         const list = '<option value="">— nobody —</option>' + S.names.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
         if (document.activeElement !== $('#who')) { if ($('#who').innerHTML !== list) $('#who').innerHTML = list; $('#who').value = S.spinner && !wheel.busy() ? S.spinner.id : ''; }
         $('#open').textContent = S.open ? 'Close player spin' : 'Open SPIN to players';
         $('#info').textContent = (S.spinner && !wheel.busy() ? `Spinner: ${S.spinner.name} · ` : '') + `Players: ${S.count} · ${S.records.length}/${S.prizes.length} winners · Next: ${S.nextPrize ? peso(S.nextPrize) : 'none'}`;
         $('#codes').textContent = `${Object.values(S.codes).filter(Boolean).length}/${Object.keys(S.codes).length} links used`;
-        if (!wheel.busy()) $('#w').innerHTML = S.records.map((w) => `<tr><td>${esc(w.name)}</td><td>${esc(w.phone)}</td><td>${peso(w.prize)}</td><td><label><input type="checkbox" data-id="${w.entryId}" ${w.paid ? 'checked' : ''}> sent</label></td></tr>`).join('');
+        if (!wheel.busy()) $('#w').innerHTML = S.records.map((w) => `<tr><td>${esc(w.name)}</td><td>${esc(w.phone)}</td><td><code>${esc(w.code)}</code></td><td>${peso(w.prize)}</td><td><label><input type="checkbox" data-id="${w.entryId}" ${w.paid ? 'checked' : ''}> sent</label></td></tr>`).join('');
     } catch (e) { say(e.message); }
     if (key) timer = setTimeout(tick, 1500);
 }
 const act = async (b) => { try { const r = await api(b); say('OK'); tick(); return r; } catch (e) { say(e.message); } };
 $('#login').onsubmit = (e) => { e.preventDefault(); key = $('#key').value; sessionStorage.setItem('rk', key); say(''); tick(); };
-$('#spin').onclick = () => act({ action: 'spin' });
+let testing = false, pool = [], turn = 0;
+const rnd = (n) => crypto.getRandomValues(new Uint32Array(1))[0] % n;
+function testSpin() {
+    if (wheel.busy() || pool.length < 2) return;
+    const w = pool[rnd(pool.length)], prizes = $('#prizes').value.split(/[\s,]+/).filter(Boolean).map(Number);
+    const secs = +$('#secs').value, style = $('#style').value;
+    wheel({ names: pool, spin: { id: 't' + (++turn), winnerId: w.id, name: w.name, prize: prizes[(turn - 1) % (prizes.length || 1)] || 50, wheel: pool,
+        secs: Math.max(5, secs - 2 + rnd(6)), turns: Math.max(4, Math.round(secs * .9) - 3 + rnd(8)), ease: (35 + rnd(16)) / 10, off: (rnd(71) - 35) / 100,
+        style: style === 'random' ? ['classic', 'crawl', 'fakeout', 'bounce'][rnd(4)] : style, countdown: $('#cd').checked } });
+}
+$('#spin').onclick = () => testing ? testSpin() : act({ action: 'spin' });
+$('#test').onchange = async () => {
+    const on = $('#test').checked;
+    if (wheel.busy()) { $('#test').checked = testing; return; }
+    if (on) { // close the player SPIN and clear the picked spinner first, so no real prize can be drawn during a test
+        $('#test').disabled = $('#spin').disabled = true;
+        try { await api({ action: 'open', open: false }); S = await api(); say('TEST MODE: the player SPIN is closed.'); }
+        catch (e) { $('#test').checked = false; say(e.message); return; }
+        finally { $('#test').disabled = $('#spin').disabled = false; }
+    } else say('');
+    setTesting(on);
+};
+function setTesting(on) {
+    testing = on; wheel.reset();
+    for (const id of ['pick', 'who', 'open', 'save', 'savefx', 'share', 'reset']) $('#' + id).disabled = testing;
+    $('#spin').textContent = testing ? '🧪 TEST SPIN' : 'SPIN NOW';
+    if (!testing) return tick();
+    const names = ['Juan', 'Maria', 'Jose', 'Ana', 'Pedro', 'Liza', 'Ramon', 'Grace', 'Mark', 'Joy', 'Paolo', 'Cathy', 'Rico', 'Jen', 'Noel', 'Aira'];
+    pool = names.sort(() => rnd(3) - 1).slice(0, 8 + rnd(9)).map((n, i) => ({ id: 'x' + i, name: `${n} ${'ABCDGLMRST'[rnd(10)]}.` }));
+    $('#info').textContent = `TEST MODE · ${pool.length} random names`;
+    wheel({ names: pool, spin: null });
+};
+// bawat premyo ay nagtatapos sa 0 o 9, at sakto pa rin ang kabuuan
+function nice(base, t) {
+    const n = base.length, nines = (10 - t % 10) % 10;
+    if (nines > n) return null;
+    const p = base.map((x, i) => Math.floor(x / 10) * 10 + (i >= n - nines ? 9 : 0));
+    p[n - 1] += t - p.reduce((a, x) => a + x, 0);
+    return p[n - 1] >= 50 ? p.sort((a, b) => a - b) : null;
+}
+function fill(p) {
+    if (!p) return say('That total cannot be split into prizes ending in 0 or 9. Use a total ending in 0.');
+    $('#prizes').value = p.join(', '); percent(); say('Lowest is drawn first, the biggest prize last.');
+}
+$('#tier').onclick = () => {
+    const t = +$('#total').value | 0, n = +$('#n').value | 0, min = +$('#min').value | 0;
+    if (min < 50 || n < 1 || n > 1000 || t < n * min) return say(`Minimum is ₱50 and the fund must be at least ${peso(n * Math.max(min, 50))}.`);
+    const extra = t - n * min, weights = n * (n - 1) / 2;
+    const p = Array.from({ length: n }, (_, i) => min + (weights ? Math.floor(extra * i / weights) : 0));
+    fill(nice(p, t));
+};
+function percent() {
+    const p = $('#prizes').value.split(/[\s,]+/).filter(Boolean).map(Number), t = p.reduce((a, x) => a + x, 0);
+    $('#pct').textContent = t ? p.map((x) => `${peso(x)} (${(x * 100 / t).toFixed(1)}%)`).join(' · ') : '';
+}
+$('#prizes').oninput = percent;
 $('#pick').onclick = () => act({ action: 'pick' });
 $('#who').onchange = () => { const id = $('#who').value; $('#who').blur(); act({ action: 'assign', id }); };
 $('#open').onclick = () => act({ action: 'open', open: !S.open });
 $('#split').onclick = () => {
     const t = +$('#total').value | 0, n = +$('#n').value | 0;
-    if (n < 1 || n > 1000 || t < n) return say('Check the fund and number of winners.');
-    $('#prizes').value = Array.from({ length: n }, (_, i) => Math.floor(t / n) + (i < t % n ? 1 : 0)).join(', ');
+    if (n < 1 || n > 1000 || t < n * 50) return say('Each winner needs at least ₱50. Check the fund and number of winners.');
+    fill(nice(Array(n).fill(t / n), t));
 };
 $('#save').onclick = () => act({ action: 'prizes', total: +$('#total').value, prizes: $('#prizes').value.split(/[\s,]+/).filter(Boolean).map(Number) });
 $('#secs').oninput = () => { $('#secsv').textContent = $('#secs').value; };
@@ -62,9 +122,10 @@ $('#share').onclick = async () => {
 };
 $('#w').onchange = (e) => act({ action: 'paid', id: e.target.dataset.id, paid: e.target.checked });
 $('#csv').onclick = () => {
-    const q = (v) => `"${String(v).replace(/^[=+\-@]/, "'$&").replace(/"/g, '""')}"`;
-    const rows = [['Name', 'GCash number', 'Prize', 'Sent']].concat(S.records.map((w) => [w.name, w.phone, w.prize, w.paid ? 'Yes' : 'No']));
-    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map((x) => x.map(q).join(',')).join('\r\n')], { type: 'text/csv' })); a.download = 'winners.csv'; a.click();
+    const q = (v, raw) => `"${(raw ? String(v) : String(v).replace(/^[=+\-@]/, "'$&")).replace(/"/g, '""')}"`;
+    const text = (v) => `="${v}"`; // keeps the leading 0 of numbers and stops codes turning into 1.2E+09 in Excel
+    const rows = [['Name', 'GCash number', 'Referral code', 'Prize', 'Sent']].concat(S.records.map((w) => [w.name, w.phone, w.code, w.prize, w.paid ? 'Yes' : 'No']));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map((x, r) => x.map((v, c) => (r && (c === 1 || c === 2) && /^[0-9A-F]+$/.test(v) ? q(text(v), true) : q(v))).join(',')).join('\r\n')], { type: 'text/csv' })); a.download = 'winners.csv'; a.click();
 };
 $('#reset').onclick = () => { if (prompt('Type RESET to erase all players and winners') === 'RESET') { loaded = false; act({ action: 'reset', confirm: 'RESET' }); } };
 tick();

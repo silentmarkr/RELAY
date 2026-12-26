@@ -38,6 +38,7 @@ const TL = {
     'Join first before you spin.': 'Sumali muna bago mag-spin.', 'The host has not opened the spin yet.': 'Hindi pa binubuksan ng host ang spin.'
 };
 Object.assign(TL, { '🎯 NEXT SPINNER': '🎯 SUSUNOD NA MAG-I-SPIN', 'spins next!': 'ang mag-i-spin!', 'Your turn! Press SPIN.': 'Ikaw na! Pindutin ang SPIN.', 'Waiting for': 'Hinihintay si', 'It is not your turn to spin.': 'Hindi mo pa turn mag-spin.' });
+Object.assign(TL, { 'Save as image': 'I-save bilang larawan', 'Referral code': 'Referral code', 'Screenshot or save this card and send it to the host. You can also press and hold the picture.': 'I-screenshot o i-save ang card at ipadala sa host. Puwede ring pindutin nang matagal ang larawan.' });
 const T = (s) => (LANG === 'tl' && TL[s]) || s;
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -117,10 +118,10 @@ function Wheel(canvas, result) {
         const { secs = 7, style = 'classic', off = 0, countdown } = s.spin;
         names = s.spin.wheel;
         const i = names.findIndex((x) => x.id === s.spin.winnerId), a = 2 * Math.PI / Math.max(names.length, 8);
-        const end = 2 * Math.PI * Math.round(secs * .9) + 1.5 * Math.PI - (i + .5 + off) * a;
+        const end = 2 * Math.PI * (s.spin.turns || Math.round(secs * .9)) + 1.5 * Math.PI - (i + .5 + off) * a;
         const out = (k, p) => 1 - Math.pow(1 - k, p);
         const path = {
-            classic: (k) => end * out(k, 4),
+            classic: (k) => end * out(k, s.spin.ease || 4),
             crawl: (k) => end * out(k, 6),
             fakeout: (k) => k < .8 ? (end - a) * out(k / .8, 4) : k < .9 ? end - a : end - a + a * out((k - .9) / .1, 3),
             bounce: (k) => k < .85 ? (end + .8 * a) * out(k / .85, 4) : end + .8 * a - .8 * a * (1 - Math.cos(Math.PI * (k - .85) / .15)) / 2
@@ -153,6 +154,7 @@ function Wheel(canvas, result) {
         })();
     }
     update.busy = () => spinning;
+    update.reset = () => { first = true; hold = 0; won = null; result.textContent = ''; $('#pop')?.remove(); };
     update.refresh = () => { soundLabel(); if (spinning) result.textContent = T('Spinning…'); else if (won) result.textContent = line(won); };
     return update;
 }

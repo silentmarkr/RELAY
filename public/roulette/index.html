@@ -5,6 +5,7 @@
 #lang button{position:relative;flex:1;margin:0;padding:8px 0;background:none;box-shadow:none;color:#cfd;transform:none}#lang button[aria-pressed=true]{color:#2a1500}</style>
 <div id="lang" role="group" aria-label="Language"><i></i><button type="button" data-l="en">EN</button><button type="button" data-l="tl">TL</button></div>
 <h1>🎆 NEW YEAR GIVEAWAY 🎆</h1><main>
+<section id="proof" hidden style="grid-column:1/-1;text-align:center;border-color:var(--g)"><img id="card" alt="Winner card" style="width:100%;max-width:360px;border-radius:14px"><br><button type="button" id="save" data-t="Save as image"></button><div data-t="Screenshot or save this card and send it to the host. You can also press and hold the picture."></div></section>
 <section><div class="wrap"><canvas id="c"></canvas></div><div id="res" aria-live="polite"></div><button class="big" id="spin" disabled>SPIN</button><div id="turn" role="status" style="color:var(--c);text-align:center;font-weight:700"></div><div id="info"></div></section>
 <section><form id="f"><h3 data-t="Join"></h3><input id="code" data-p="Invite code" required><input id="name" data-p="Name" maxlength="40" required><input id="phone" placeholder="09XXXXXXXXX" inputmode="tel" required>
 <label><input type="checkbox" id="ok" required> <span data-t="I allow my name and number to be used for this raffle and for sending the GCash prize. Others will see my name."></span></label><button class="big" data-t="Join now"></button></form>
@@ -29,16 +30,38 @@ function language(l) {
     document.querySelectorAll('[data-l]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.l === l));
     document.querySelectorAll('[data-t]').forEach((x) => { x.textContent = T(x.dataset.t); });
     document.querySelectorAll('[data-p]').forEach((x) => { x.placeholder = T(x.dataset.p); });
-    spinW.refresh(); info(); turn(); say(note);
+    spinW.refresh(); info(); turn(); card(); say(note);
 }
 document.querySelectorAll('[data-l]').forEach((b) => { b.onclick = () => language(b.dataset.l); });
+let win = null, seenWins = '';
+function card() {
+    if (!win) return;
+    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 1080; c.height = 1350;
+    const bg = g.createLinearGradient(0, 0, 0, 1350); bg.addColorStop(0, '#3b1a7a'); bg.addColorStop(1, '#07061a'); g.fillStyle = bg; g.fillRect(0, 0, 1080, 1350);
+    g.strokeStyle = '#ffd24a'; g.lineWidth = 14; g.strokeRect(30, 30, 1020, 1290); g.textAlign = 'center';
+    const text = (t, y, size, color) => { g.fillStyle = color; g.font = `900 ${size}px Orbitron,system-ui`; g.fillText(t, 540, y, 960); };
+    text('NEW YEAR GIVEAWAY', 170, 62, '#fff'); text(T('🏆 WINNER!'), 320, 90, '#2ef2ff');
+    text(win.name, 480, 84, '#fff'); text(peso(win.prize), 660, 150, '#ffd24a');
+    text(T('Referral code'), 800, 40, '#2ef2ff'); text(win.code, 900, 80, '#fff');
+    text(win.phone, 1030, 48, '#eef'); text(new Date(win.at).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }), 1130, 38, '#aab');
+    $('#card').src = c.toDataURL('image/png');
+}
+async function proof(s) {
+    const key = me.token ? `${s.raffle}:${s.winners.length}` : '';
+    if (!key) { win = null; seenWins = ''; $('#proof').hidden = true; return; }
+    if (spinW.busy() || key === seenWins) return;
+    const r = await post('/roulette/api/mine', { token: me.token });
+    if (!r.success) return;
+    seenWins = key; win = r.win; $('#proof').hidden = !win; card();
+}
+$('#save').onclick = () => { const a = document.createElement('a'); a.href = $('#card').src; a.download = `winner-${win.code}.png`; document.body.append(a); a.click(); a.remove(); };
 async function tick() {
     try {
         const s = await (await fetch('/roulette/api/state')).json();
         if (s.success) {
             S = s;
             if (me.token && me.raffle !== s.raffle) { me = {}; localStorage.removeItem('roulette'); say(''); }
-            spinW(s); $('#f').hidden = !!me.token; turn(); info();
+            spinW(s); $('#f').hidden = !!me.token; turn(); info(); proof(s);
             if (!spinW.busy()) $('#w').innerHTML = s.winners.map((w) => `<tr><td>${esc(w.name)}</td><td>${peso(w.prize)}</td></tr>`).join('');
         }
     } catch (e) {}
@@ -46,7 +69,9 @@ async function tick() {
 }
 $('#f').onsubmit = async (e) => {
     e.preventDefault();
+    const b = $('#f button'); b.disabled = true; // no double submit
     const r = await post('/roulette/api/join', { code: $('#code').value.trim(), name: $('#name').value, phone: $('#phone').value, consent: $('#ok').checked });
+    b.disabled = false;
     say(r.success ? 'You are in! Wait for the spin.' : r.message);
     if (r.success) { me = { id: r.id, token: r.token, raffle: r.raffle }; try { localStorage.setItem('roulette', JSON.stringify(me)); } catch (x) {} }
 };
