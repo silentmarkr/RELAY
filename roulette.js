@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const path = require('path');
 const STYLES = ['classic', 'crawl', 'fakeout', 'bounce'];
 const THEMES = ['newyear', 'christmas', 'fiesta'];
-const GAME = { mode: 'classic', order: 'fixed', theme: 'newyear', title: 'NEW YEAR GIVEAWAY', online: true, rewin: false };
+const GAME = { mode: 'classic', order: 'fixed', theme: 'newyear', title: 'NEW YEAR GIVEAWAY', online: true, rewin: false, sendcard: true };
 const AWAY_MS = 30000; // no signal from the player's open page for this long = offline
 // Rounds: s.rounds = winners per round, e.g. [5, 3, 2, 1]; empty = one round for all prizes.
 const roundList = (s) => (s.rounds.length ? s.rounds : [s.prizes.length]);
@@ -15,9 +15,11 @@ const roundNow = (s) => {
     return { i: list.length - 1, end, size: list[list.length - 1], of: list.length };
 };
 // prize slots of the current round not yet won (older records without a slot took them in order)
-const openSlots = (s) => s.prizes.map((p, i) => i).filter((i) => i < roundNow(s).end && !s.winners.some((w, n) => (w.slot ?? n) === i));
+// draw order: as typed, low to high, or high to low ("random" picks from the open slots at draw time)
+const sequence = (s) => { const dir = { asc: 1, desc: -1 }[s.game.order] || 0; return s.prizes.map((p, i) => i).sort((a, b) => dir * (s.prizes[a] - s.prizes[b])); };
+const openSlots = (s) => sequence(s).filter((i, at) => at < roundNow(s).end && !s.winners.some((w, n) => (w.slot ?? n) === i));
 const label = (p) => '₱' + p.toLocaleString('en-PH');
-const fresh = () => ({ spinner: '', fx: { secs: 12, style: 'random', countdown: true, suspense: true }, raffle: '1', total: 10000, prizes: [], rounds: [], codes: {}, game: { ...GAME }, entries: [], winners: [], open: false, spin: null });
+const fresh = () => ({ spinner: '', fx: { secs: 12, style: 'random', countdown: true, suspense: true }, raffle: '1', total: 10000, prizes: [], rounds: [], codes: {}, game: { ...GAME }, entries: [], winners: [], open: false, spin: null, backups: [] });
 const phPhone = (v) => { const m = String(v || '').replace(/[\s()-]/g, '').match(/^(?:\+?63|0)(9\d{9})$/); return m ? '0' + m[1] : null; };
 const hex = (n) => crypto.randomBytes(n).toString('hex');
 
@@ -65,7 +67,7 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
     const prizeFace = (s) => { let f = openSlots(s).map((i) => ({ id: 'p' + i, name: label(s.prizes[i]) })); while (f.length && f.length < 8) f = f.concat(f); return f; };
     const view = (s) => ({
         game: s.game, rounds: s.rounds, round: (({ i, size, of, end }) => ({ n: i + 1, of, size, done: size - (end - s.winners.length) }))(roundNow(s)), online: s.entries.filter(online).length, face: s.game.mode === 'two' && eligible(s).some((e) => e.id === s.spinner) && openSlots(s).length ? prizeFace(s) : null,
-        raffle: s.raffle, total: s.total, open: s.open && s.winners.length < s.prizes.length, nextPrize: s.game.order === 'fixed' && s.game.mode === 'classic' ? s.prizes[openSlots(s)[0]] || 0 : 0,
+        raffle: s.raffle, total: s.total, open: s.open && s.winners.length < s.prizes.length, nextPrize: s.game.order !== 'random' && s.game.mode === 'classic' ? s.prizes[openSlots(s)[0]] || 0 : 0,
         fx: s.fx, spinner: eligible(s).filter((e) => e.id === s.spinner).map((e) => ({ id: e.id, name: e.name, online: !s.game.online || online(e) }))[0] || null, prizes: s.prizes, spin: s.spin, names: drawable(s).map((e) => ({ id: e.id, name: e.name })),
         winners: s.winners.map((w) => ({ name: w.name, prize: w.prize, round: (w.round || 0) + 1 })), count: s.entries.length
     });
@@ -100,6 +102,9 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         s.open = false;
     };
     const busy = (s) => { if (s.spin && Date.now() - s.spin.at < ((s.spin.secs || 7) + (s.spin.creep || 0) + (s.spin.countdown ? 3 : 0) + 2) * 1000) fail('The wheel is still spinning.'); };
+
+    // copy kept before a restart or erase, so names and winner records can be brought back (last 5)
+    const keep = (s) => [...(s.backups || []), JSON.parse(JSON.stringify({ raffle: s.raffle, total: s.total, prizes: s.prizes, rounds: s.rounds, codes: s.codes, entries: s.entries, winners: s.winners }))].slice(-5);
 
     const codeOf = (s, id) => Object.keys(s.codes).find((c) => s.codes[c] === id) || '';
     app.get('/roulette', (req, res) => res.sendFile(path.join(__dirname, 'public', 'roulette', 'index.html')));
@@ -149,7 +154,7 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         return { win: w ? { name: w.name, prize: w.prize, at: w.at, round: (w.round || 0) + 1, list: all.map((x) => ({ round: (x.round || 0) + 1, prize: x.prize })), code: codeOf(s, me.id), phone: me.phone.slice(0, 4) + '•••' + me.phone.slice(-4) } : null };
     }, true);
 
-    route('get', '/roulette/api/admin', [hostOnly], (s) => ({ ...view(s), entries: s.entries.map(({ token, ...e }) => e), records: s.winners.map((w, n) => ({ ...w, n, round: (w.round || 0) + 1, code: codeOf(s, w.entryId) })), codes: s.codes }));
+    route('get', '/roulette/api/admin', [hostOnly], (s) => ({ ...view(s), entries: s.entries.map(({ token, ...e }) => e), records: s.winners.map((w, n) => ({ ...w, n, round: (w.round || 0) + 1, code: codeOf(s, w.entryId) })), codes: s.codes, backups: (s.backups || []).length }));
     route('post', '/roulette/api/admin', [hostOnly], (s, b) => {
         if (b.action === 'codes') {
             const made = Array.from({ length: Math.min(200, Math.max(1, b.n | 0)) }, () => hex(5).toUpperCase());
@@ -172,11 +177,11 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
             if (b.style !== 'random' && !STYLES.includes(b.style)) fail('Unknown style.');
             const g = { ...s.game, ...(b.game || {}) };
             const title = String(g.title || '').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
-            if (!['classic', 'two'].includes(g.mode) || !['fixed', 'random'].includes(g.order) || !THEMES.includes(g.theme)) fail('Unknown game setting.');
+            if (!['classic', 'two'].includes(g.mode) || !['fixed', 'asc', 'desc', 'random'].includes(g.order) || !THEMES.includes(g.theme)) fail('Unknown game setting.');
             if (title.length < 2 || title.length > 40) fail('Title must be 2 to 40 characters.');
             if (g.mode !== s.game.mode) { busy(s); s.spinner = ''; s.open = false; }
             s.fx = { secs, style: b.style, countdown: !!b.countdown, suspense: b.suspense === undefined ? s.fx.suspense !== false : !!b.suspense };
-            s.game = { mode: g.mode, order: g.order, theme: g.theme, title, online: !!g.online, rewin: !!g.rewin };
+            s.game = { mode: g.mode, order: g.order, theme: g.theme, title, online: !!g.online, rewin: !!g.rewin, sendcard: !!g.sendcard };
         } else if (b.action === 'add') {
             // Host types the players in: one per line, "Name" or "Name, 09XXXXXXXXX" (number optional).
             const lines = String(b.list || '').split('\n').map((x) => x.trim()).filter(Boolean);
@@ -214,7 +219,25 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         }
         else if (b.action === 'spin') { busy(s); draw(s); }
         else if (b.action === 'paid') { const w = Number.isInteger(b.n) ? s.winners[b.n] : null; if (!w) fail('Not found.'); w.paid = !!b.paid; }
-        else if (b.action === 'reset' && b.confirm === 'RESET') { busy(s); Object.assign(s, fresh(), { raffle: hex(6), fx: s.fx, game: s.game }); }
+        else if (b.action === 'restart') { // same players and links, everyone goes back on the wheel
+            busy(s);
+            if (!s.winners.length) fail('No winners yet, all names are already in.');
+            Object.assign(s, { backups: keep(s), winners: [], spin: null, spinner: '', open: false });
+        }
+        else if (b.action === 'restore') {
+            busy(s);
+            if (s.winners.length) fail('There are winners now. Press Restart first, then restore.');
+            const old = (s.backups || []).pop();
+            if (!old) fail('Nothing to restore.');
+            // keep anyone added after the backup was made
+            const added = s.entries.filter((e) => !old.entries.some((o) => o.id === e.id || (e.phone && o.phone === e.phone) || (e.manual && o.manual && o.name.toLowerCase() === e.name.toLowerCase())));
+            Object.assign(s, old, { entries: old.entries.concat(added), codes: { ...s.codes, ...old.codes }, spin: null, spinner: '', open: false });
+        }
+        else if (b.action === 'reset' && b.confirm === 'RESET') {
+            busy(s);
+            const backups = s.entries.length || Object.keys(s.codes).length ? keep(s) : s.backups;
+            Object.assign(s, fresh(), { raffle: hex(6), fx: s.fx, game: s.game, backups });
+        }
         else fail('Unknown action.');
         return {};
     });

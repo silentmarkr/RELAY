@@ -6,11 +6,17 @@
 <div id="lang" role="group" aria-label="Language"><i></i><button type="button" data-l="en">EN</button><button type="button" data-l="tl">TL</button></div>
 <h1>🎆 NEW YEAR GIVEAWAY 🎆</h1><main>
 <section id="proof" hidden style="grid-column:1/-1;text-align:center;border-color:var(--g)"><img id="card" alt="Winner card" style="width:100%;max-width:360px;border-radius:14px"><br><button type="button" id="save" data-t="Save as image"></button><div data-t="Screenshot or save this card and send it to the host. You can also press and hold the picture."></div></section>
-<section><div class="wrap"><canvas id="c"></canvas></div><div id="res" aria-live="polite"></div><button class="big" id="spin" disabled>SPIN</button><div id="turn" role="status" style="color:var(--c);text-align:center;font-weight:700"></div><div id="info"></div></section>
+<section class="stage"><div id="hud"></div><div class="wrap"><canvas id="c"></canvas></div><div id="res" aria-live="polite"></div><button class="big" id="spin" disabled>SPIN</button><div id="turn" role="status" style="color:var(--c);text-align:center;font-weight:700"></div><div id="info" class="hide-play"></div></section>
 <section><div id="rules" style="border:1px solid var(--g);border-radius:12px;padding:12px;margin-bottom:12px"></div><form id="f"><h3 data-t="Join"></h3><input id="code" data-p="Invite code" required><input id="name" data-p="Name" maxlength="40" required><input id="phone" placeholder="09XXXXXXXXX" inputmode="tel" required>
 <label><input type="checkbox" id="ok" required> <span data-t="I allow my name and number to be used for this raffle and for sending the GCash prize. Others will see my name."></span></label><button class="big" data-t="Join now"></button></form>
 <p id="msg" role="status"></p><h3 data-t="Winners"></h3><table id="w"></table></section></main>
+<style>#win{width:min(94vw,420px);max-height:94vh;overflow:auto;padding:16px;border-radius:20px;border:2px solid var(--g);background:#0c0a26;color:#eef;text-align:center;box-shadow:0 0 50px #ffb40066}#win::backdrop{background:#03020ce6}#win img{width:auto;max-width:100%;max-height:52vh;border-radius:12px}#win button{width:100%;margin:6px 0}#win .alt{background:none;color:#cfd;border:1px solid #2ef2ff66;box-shadow:none}</style>
+<dialog id="win" aria-label="Winner card">
+<div id="wmain"><img id="wimg" alt="Winner card"><p id="wsend" data-t="The host is asking winners to send this card. Save it, then send it to the host only."></p><p data-t="This card has your referral code. Do not post it publicly."></p><button type="button" id="wshare" data-t="Send to host"></button><button type="button" id="wsave" data-t="Save as image"></button><button type="button" class="alt" id="wclose" data-t="Close"></button></div>
+<div id="wask" hidden><p data-t="You have not saved your card yet. Close anyway? You can still find it on this page."></p><button type="button" id="wback" data-t="Go back and save"></button><button type="button" class="alt" id="wyes" data-t="Close anyway"></button></div>
+</dialog>
 <script>
+Object.assign(TL, { 'The host is asking winners to send this card. Save it, then send it to the host only.': 'Hinihingi ng host na ipadala ang card. I-save, tapos sa host lang ipadala.', 'This card has your referral code. Do not post it publicly.': 'May referral code ang card. Huwag i-post sa publiko.', 'Send to host': 'Ipadala sa host', 'Close': 'Isara', 'You have not saved your card yet. Close anyway? You can still find it on this page.': 'Hindi mo pa nase-save ang card. Isara pa rin? Makikita mo pa rin ito sa page na ito.', 'Go back and save': 'Bumalik at i-save', 'Close anyway': 'Isara pa rin' });
 const spinW = Wheel($('#c'), $('#res'));
 let me = {}, S = null, note = '';
 try { me = JSON.parse(localStorage.getItem('roulette') || '{}'); LANG = localStorage.getItem('roulette_lang') === 'tl' ? 'tl' : 'en'; } catch (e) {}
@@ -78,13 +84,37 @@ function card() {
 }
 async function proof(s) {
     const key = me.token ? `${s.raffle}:${s.winners.length}` : '';
-    if (!key) { win = null; seenWins = ''; $('#proof').hidden = true; return; }
+    if (!key) { $('#win').close(); win = null; seenWins = ''; $('#proof').hidden = true; return; }
     if (spinW.busy() || key === seenWins) return;
     const r = await post('/roulette/api/mine', { token: me.token });
     if (!r.success) return;
-    seenWins = key; win = r.win; $('#proof').hidden = !win; card();
+    seenWins = key; win = r.win; $('#proof').hidden = !win; card(); if (win) offer(`${s.raffle}:${win.at}`);
 }
-$('#save').onclick = () => { const a = document.createElement('a'); a.href = $('#card').src; a.download = `winner-${win.code}.png`; document.body.append(a); a.click(); a.remove(); };
+let saved = false;
+function download() { const a = document.createElement('a'); a.href = $('#card').src; a.download = `winner-${win.code}.png`; document.body.append(a); a.click(); a.remove(); saved = true; }
+$('#save').onclick = download;
+// pop up once per win, after the wheel's own "WINNER" splash is gone
+function offer(key) {
+    let shown = ''; try { shown = localStorage.getItem('roulette_card') || ''; } catch (e) {}
+    if (shown === key) return;
+    (function wait() {
+        if (!win) return;
+        if ($('#pop') || spinW.busy()) return setTimeout(wait, 500);
+        saved = false; $('#wimg').src = $('#card').src; $('#wsend').hidden = !S.game.sendcard;
+        $('#wshare').hidden = !(S.game.sendcard && navigator.canShare?.({ files: [file()] }));
+        $('#wmain').hidden = false; $('#wask').hidden = true;
+        if (!$('#win').open) $('#win').showModal();
+        try { localStorage.setItem('roulette_card', key); } catch (e) {}
+    })();
+}
+const file = () => new File([Uint8Array.from(atob($('#card').src.split(',')[1]), (c) => c.charCodeAt(0))], `winner-${win.code}.png`, { type: 'image/png' });
+const askClose = () => { if (saved) return $('#win').close(); $('#wmain').hidden = true; $('#wask').hidden = false; };
+$('#wsave').onclick = download;
+$('#wshare').onclick = async () => { try { await navigator.share({ files: [file()] }); saved = true; } catch (e) {} };
+$('#wclose').onclick = askClose;
+$('#win').addEventListener('cancel', (e) => { e.preventDefault(); askClose(); });
+$('#wback').onclick = () => { $('#wask').hidden = true; $('#wmain').hidden = false; };
+$('#wyes').onclick = () => $('#win').close();
 async function tick() {
     try {
         const s = await (await fetch('/roulette/api/state')).json();
@@ -93,7 +123,7 @@ async function tick() {
             const head = `${THEMES[s.game.theme].icon} ${s.game.title} ${THEMES[s.game.theme].icon}`;
             if ($('h1').textContent !== head) { $('h1').textContent = document.title = head; card(); }
             if (me.token && me.raffle !== s.raffle) { me = {}; localStorage.removeItem('roulette'); say(''); }
-            spinW(s); $('#f').hidden = !!me.token; $('#f').closest('section').style.order = me.token ? '' : '-1'; /* rules and join form first until they join */ turn(); info(); rules(); proof(s);
+            spinW(s); if (!spinW.busy()) $('#hud').innerHTML = [`${T('Round')} ${s.round.n}/${s.round.of}`, `${T('Winners')}: ${s.winners.length}/${s.prizes.length}`, s.nextPrize ? peso(s.nextPrize) : ''].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join(''); $('#f').hidden = !!me.token; $('#f').closest('section').style.order = me.token ? '' : '-1'; /* rules and join form first until they join */ turn(); info(); rules(); proof(s);
             if (!spinW.busy()) $('#w').innerHTML = s.winners.map((w) => `<tr><td>${s.round.of > 1 ? `R${w.round} · ` : ''}${esc(w.name)}</td><td>${peso(w.prize)}</td></tr>`).join('');
         }
     } catch (e) {}

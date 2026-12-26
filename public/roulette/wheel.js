@@ -21,7 +21,14 @@ table{width:100%;border-collapse:collapse}td{padding:8px 6px;border-bottom:1px s
 #pop{position:fixed;inset:0;z-index:9;display:grid;place-items:center;text-align:center;background:#03020cd9;padding:20px;cursor:pointer}
 #pop div{font:900 clamp(26px,8vw,60px) Orbitron,sans-serif;color:var(--g);text-shadow:0 0 30px #ffb400;animation:in .6s cubic-bezier(.2,1.8,.4,1);overflow-wrap:anywhere}
 #pop small{display:block;font-size:.4em;color:var(--c)}@keyframes in{from{transform:scale(.2);opacity:0}}
-[hidden]{display:none!important}@media(prefers-reduced-motion:reduce){*,body:before{animation:none!important}}
+[hidden]{display:none!important}
+#view{position:fixed;left:10px;bottom:10px;z-index:8}body{padding-bottom:80px}
+#hud{display:none;justify-content:center;flex-wrap:wrap;gap:8px;margin:8px 0}#hud span{padding:6px 14px;border-radius:30px;background:#050412cc;border:1px solid #2ef2ff55;font-weight:700}
+body:is(.playing,.pinned) :is(h1,#lang,#login,#msg,.hide-play,.panel,main>section:not(.stage)){display:none!important}
+body:is(.playing,.pinned) main{grid-template-columns:1fr!important;max-width:900px;min-height:calc(100vh - 90px);align-content:center}
+body:is(.playing,.pinned) .stage{background:none;border:0;box-shadow:none;padding:0;text-align:center}
+body:is(.playing,.pinned) .wrap{max-width:min(100%,68vh)}body:is(.playing,.pinned) #hud{display:flex}body.playing .stage>button{display:none}
+@media(prefers-reduced-motion:reduce){*,body:before{animation:none!important}}
 </style>`);
 let LANG = 'en';
 const TL = {
@@ -100,6 +107,11 @@ function Wheel(canvas, result) {
     const zoom = (z, tilt = 0) => { focus = z > 1.6; if (z <= 1) spot = 0; canvas.style.transform = z > 1 && !still ? `${tilt ? `perspective(900px) rotateX(${tilt.toFixed(2)}deg) ` : ''}scale(${z.toFixed(3)})` : ''; };
     let seen = null, rot = 0, spinning = false, first = true, names = [], last = -1, flap = 0, hold = 0, won = null, focus = false, spot = 0;
     document.body.insertAdjacentHTML('beforeend', '<button id="snd" type="button"></button>');
+    // stage view: only the wheel and the essentials. Automatic while spinning; this button keeps it on.
+    document.body.insertAdjacentHTML('beforeend', '<button id="view" type="button">📺</button>');
+    $('#view').setAttribute?.('aria-label', 'Stage view');
+    $('#view').onclick = () => { document.body.classList.toggle('pinned'); document.body.classList.remove('playing'); };
+    let leave = 0;
     const soundLabel = () => { $('#snd').textContent = (muted ? '🔇 ' : '🔊 ') + T('Sound'); };
     soundLabel();
     $('#snd').onclick = () => { muted = !muted; audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); soundLabel(); tone(880, .15); };
@@ -159,8 +171,9 @@ function Wheel(canvas, result) {
         const id = s.spin ? s.spin.id : '';
         if (spinning) return;
         if (s.game) setTheme(s.game.theme);
-        if (first || id === seen || !id) { if (id && Date.now() < hold) return; first = false; seen = id; names = s.face || s.names; paint(); return; } // hold: manatili sa nanalo ang pointer
+        if (first || id === seen || !id) { if (id && Date.now() < hold) return; first = false; seen = id; if (!id) { won = null; result.textContent = ''; } names = s.face || s.names; paint(); return; } // hold: manatili sa nanalo ang pointer
         seen = id; spinning = true; result.textContent = T('Spinning…'); won = null; $('#pop')?.remove();
+        clearTimeout(leave); document.body.classList.add('playing'); window.scrollTo?.(0, 0);
         const { secs = 7, style = 'classic', countdown, creep = 0 } = s.spin;
         // slow finish: the pointer ends close to a dividing line, either just after crossing it or just before (short)
         const off = creep ? (s.spin.short ? -1 : 1) * (.36 + ((s.spin.off || 0) + .35) / .7 * .08) : s.spin.off || 0;
@@ -216,6 +229,7 @@ function Wheel(canvas, result) {
             canvas.style.filter = ''; canvas.style.transition = ''; // smooth zoom-out again
             if (creep) setTimeout(() => { if (!spinning) zoom(1); }, 1800); else zoom(1); // stay close on the line for a moment
             spinning = false; flap = 0; hold = Date.now() + (s.spin.pick && s.game?.mode === 'two' ? 3000 : 12000); // show the prize wheel soon after a name paint();
+            leave = setTimeout(() => document.body.classList.remove('playing'), 9000);
             won = s.spin; result.textContent = line(won); announce(won.name, won.prize, won.pick);
         }
         zoom(1);
@@ -232,7 +246,7 @@ function Wheel(canvas, result) {
         })();
     }
     update.busy = () => spinning;
-    update.reset = () => { first = true; hold = 0; won = null; result.textContent = ''; zoom(1); $('#pop')?.remove(); };
+    update.reset = () => { first = true; hold = 0; won = null; document.body.classList.remove('playing'); result.textContent = ''; zoom(1); $('#pop')?.remove(); };
     update.refresh = () => { soundLabel(); if (spinning) result.textContent = T('Spinning…'); else if (won) result.textContent = line(won); };
     return update;
 }

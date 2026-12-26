@@ -3,23 +3,32 @@
 <h1>🎡 ROULETTE HOST</h1>
 <form id="login" style="max-width:360px;margin:auto"><input id="key" type="password" placeholder="Roulette password" autocomplete="current-password" required><button class="big">Sign in</button></form>
 <p id="msg" role="status" style="text-align:center"></p>
+<style>
+#app{max-width:1200px;grid-template-columns:minmax(0,1fr)}@media(min-width:860px){#app{grid-template-columns:minmax(0,520px) minmax(0,1fr)}body:not(.playing):not(.pinned) .stage .wrap{max-width:min(100%,54vh)}}
+.panel{display:grid;gap:14px;min-width:0;align-content:start}
+#tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;position:sticky;top:0;z-index:5;padding:6px;border-radius:14px;background:#0c0a26f2;border:1px solid #2ef2ff44}
+#tabs button{margin:0;padding:10px 2px;background:none;box-shadow:none;color:#cfd;font-size:11px;transform:none}#tabs button[aria-selected=true]{background:linear-gradient(#ffe98a,#ffb400);color:#2a1500}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:0 12px}.row>*{min-width:0}
+.hint{opacity:.7;font-size:15px;margin:2px 0 10px}hr{border:0;border-top:1px solid #2ef2ff33;margin:16px 0}
+</style>
 <main id="app" hidden>
-<section><div class="wrap"><canvas id="c"></canvas></div><div id="res" aria-live="polite"></div><button class="big" id="spin">SPIN NOW</button><button class="big" id="pick">🎯 PICK A SPINNER</button><label>Or choose who spins<select id="who"></select></label><button class="big" id="open"></button><div id="info"></div></section>
-<section><h3>Prizes</h3><label><input id="test" type="checkbox" autocomplete="off"> 🧪 TEST MODE (random names, nothing is saved, players see nothing)</label><br><label>Total prize fund<input id="total" type="number" value="10000"></label><label>Winners per round (optional, e.g. 5, 3, 2, 1)<input id="rounds" placeholder="5, 3, 2, 1"></label><label>Number of winners<input id="n" type="number" value="5" min="1"></label><label>Lowest prize (min ₱50)<input id="min" type="number" value="50" min="50"></label><button id="tier">Split lowest → highest</button><button id="split">Split equally</button><div id="pct" style="color:var(--c)"></div>
-<label>Amount per spin, in order (editable)<textarea id="prizes" rows="3" placeholder="5000, 2000, 1000, 1000, 1000"></textarea></label><button id="save">Save prizes</button></section>
-<section><h3>⚙️ Spin settings</h3><label>Spin time: <b id="secsv">12</b> seconds<input id="secs" type="range" min="5" max="30" value="12"></label>
-<label>Stopping style<select id="style"><option value="random">Random (surprise)</option><option value="classic">Classic</option><option value="crawl">Slow crawl</option><option value="fakeout">Fake stop</option><option value="bounce">Overshoot and return</option></select></label>
-<label><input id="cd" type="checkbox" checked> 3-2-1 countdown</label><br>
-<label><input id="suspense" type="checkbox" checked> 🔍 Zoom on the pointer and slow crawl over the line</label><br>
-<label>Game<select id="mode"><option value="classic">Names on the wheel (prizes in your list)</option><option value="two">Spin a name, then that player spins the prize wheel</option></select></label>
-<label>Prize order (names on the wheel game)<select id="order"><option value="fixed">In the order of your list</option><option value="random">Random (surprise amount)</option></select></label>
-<label><input id="online" type="checkbox" checked> Only online players can be drawn</label><br>
-<label><input id="rewin" type="checkbox"> Winners can win again in a later round (once per round)</label><br>
-<label>Title<input id="title" maxlength="40"></label>
-<label>Theme<select id="theme"><option value="newyear">🎆 New Year</option><option value="christmas">🎄 Christmas</option><option value="fiesta">🎉 Fiesta</option></select></label><button id="savefx">Save settings</button></section>
-<section><h3>✍️ Manual players (no link needed)</h3><label>One per line. The number is optional.<textarea id="names" rows="4" placeholder="Juan Cruz&#10;Maria Santos, 09171234567"></textarea></label><button id="add">Add players</button><div id="skipped" style="color:var(--g)"></div><div style="max-height:220px;overflow:auto"><table id="manual"></table></div></section>
-<section><h3>Invites (one person per link)</h3><button id="share">Create and share a link</button><input id="link" readonly><div id="codes"></div></section>
-<section style="grid-column:1/-1"><h3>Winners (GCash)</h3><table id="w"></table><button id="csv">Download CSV</button><button id="reset">New raffle (erase all)</button></section>
+<section class="stage"><div id="hud"></div><div class="wrap"><canvas id="c"></canvas></div><div id="res" aria-live="polite"></div>
+<button class="big" id="spin">SPIN NOW</button><button class="big" id="pick">🎯 PICK A SPINNER</button>
+<div class="hide-play"><label>Or choose who spins<select id="who"></select></label><button class="big" id="open"></button><div id="info"></div><label><input id="test" type="checkbox" autocomplete="off"> 🧪 TEST MODE (random names, nothing is saved, players see nothing)</label></div></section>
+<div class="panel">
+<nav id="tabs" role="tablist"><button type="button" role="tab" data-tab="players">👥 Players</button><button type="button" role="tab" data-tab="prizes">💰 Prizes</button><button type="button" role="tab" data-tab="settings">⚙️ Settings</button><button type="button" role="tab" data-tab="winners">🏆 Winners</button></nav>
+<section data-page="players"><h3>Invite link (one person each)</h3><button id="share">Create and share a link</button><input id="link" readonly><div id="codes"></div><hr>
+<h3>✍️ Manual players</h3><label>One per line. The number is optional.<textarea id="names" rows="4" placeholder="Juan Cruz&#10;Maria Santos, 09171234567"></textarea></label><button id="add">Add players</button><div id="skipped" style="color:var(--g)"></div><div style="max-height:260px;overflow:auto"><table id="manual"></table></div></section>
+<section data-page="prizes"><h3>1. Build the prizes</h3><div class="row"><label>Total prize fund<input id="total" type="number" value="10000"></label><label>Number of winners<input id="n" type="number" value="5" min="1"></label><label>Lowest prize (min ₱50)<input id="min" type="number" value="50" min="50"></label><label>Winners per round (optional)<input id="rounds" placeholder="5, 3, 2, 1"></label></div><button id="tier">Split lowest → highest</button><button id="split">Split equally</button>
+<label>Prizes (editable)<textarea id="prizes" rows="3" placeholder="5000, 2000, 1000, 1000, 1000"></textarea></label><button id="save">Save prizes</button><hr>
+<h3>2. Order of winners</h3><select id="order" aria-label="Order of winners"><option value="asc">⬆️ Low to high (biggest last)</option><option value="desc">⬇️ High to low (reverse, biggest first)</option><option value="fixed">📋 As typed in the list</option><option value="random">🎲 Random (surprise amount)</option></select><div class="hint">For the “names on the wheel” game. Saved as soon as you choose.</div><div id="pct" style="color:var(--c)"></div></section>
+<section data-page="settings"><h3>Game</h3><label>Game type<select id="mode"><option value="classic">Names on the wheel</option><option value="two">Spin a name, then that player spins the prize</option></select></label>
+<label><input id="online" type="checkbox" checked> Only online players can be drawn</label><br><label><input id="rewin" type="checkbox"> Winners can win again in a later round</label><br><label><input id="sendcard" type="checkbox" checked> Ask winners to send their winner card to me</label><hr>
+<h3>Spin and zoom</h3><label>Spin time: <b id="secsv">12</b> seconds<input id="secs" type="range" min="5" max="30" value="12"></label><label><input id="suspense" type="checkbox" checked> 🔍 Zoom and slow motion at the end</label><br><label><input id="cd" type="checkbox" checked> 3-2-1 countdown</label><br>
+<label>Stopping style (only when zoom is off)<select id="style"><option value="random">Random (surprise)</option><option value="classic">Classic</option><option value="crawl">Slow crawl</option><option value="fakeout">Fake stop</option><option value="bounce">Overshoot and return</option></select></label><hr>
+<h3>Look</h3><div class="row"><label>Title<input id="title" maxlength="40"></label><label>Theme<select id="theme"><option value="newyear">🎆 New Year</option><option value="christmas">🎄 Christmas</option><option value="fiesta">🎉 Fiesta</option></select></label></div><button class="big" id="savefx">Save settings</button></section>
+<section data-page="winners"><h3>Winners (GCash)</h3><div style="overflow-x:auto"><table id="w"></table></div><button id="csv">Download CSV</button><hr><button id="restart">🔄 Restart (ibalik lahat ng pangalan)</button><button id="restore">↩️ Restore previous</button><button id="reset">New raffle (erase all)</button></section>
+</div>
 </main>
 <script>
 const wheel = Wheel($('#c'), $('#res'));
@@ -41,7 +50,8 @@ async function tick() {
         }
         if (testing) { timer = setTimeout(tick, 1500); return; }
         wheel(S);
-        if (!loaded) { loaded = true; $('#total').value = S.total; $('#prizes').value = S.prizes.join(', '); $('#secs').value = $('#secsv').textContent = S.fx.secs; $('#style').value = S.fx.style; $('#cd').checked = S.fx.countdown; $('#suspense').checked = S.fx.suspense !== false; for (const k of ['mode', 'order', 'title', 'theme']) $('#' + k).value = S.game[k]; for (const k of ['online', 'rewin']) $('#' + k).checked = S.game[k]; $('#rounds').value = S.rounds.join(', '); }
+        if (!wheel.busy()) $('#hud').innerHTML = [`Round ${S.round.n}/${S.round.of}`, `Winners ${S.records.length}/${S.prizes.length}`, S.nextPrize ? peso(S.nextPrize) : ''].filter(Boolean).map((x) => `<span>${x}</span>`).join('');
+        if (!loaded) { loaded = true; $('#total').value = S.total; $('#prizes').value = S.prizes.join(', '); $('#secs').value = $('#secsv').textContent = S.fx.secs; $('#style').value = S.fx.style; $('#cd').checked = S.fx.countdown; $('#suspense').checked = S.fx.suspense !== false; for (const k of ['mode', 'order', 'title', 'theme']) $('#' + k).value = S.game[k]; for (const k of ['online', 'rewin', 'sendcard']) $('#' + k).checked = S.game[k]; $('#rounds').value = S.rounds.join(', '); percent(); }
         const list = '<option value="">— nobody —</option>' + S.names.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
         if (document.activeElement !== $('#who')) { if ($('#who').innerHTML !== list) $('#who').innerHTML = list; $('#who').value = S.spinner && !wheel.busy() ? S.spinner.id : ''; }
         const two = S.game.mode === 'two';
@@ -51,6 +61,7 @@ async function tick() {
         const rows = S.entries.filter((e) => e.manual).map((e) => `<tr><td>${esc(e.name)}</td><td>${esc(e.phone)}</td><td><button type="button" data-rm="${e.id}" aria-label="Remove">✕</button></td></tr>`).join('');
         if ($('#manual').dataset.v !== rows) { $('#manual').innerHTML = rows; $('#manual').dataset.v = rows; }
         $('#codes').textContent = `${Object.values(S.codes).filter(Boolean).length}/${Object.keys(S.codes).length} links used`;
+        $('#restore').disabled = !S.backups;
         if (!wheel.busy()) $('#w').innerHTML = S.records.map((w) => `<tr><td>${esc(w.name)}</td><td>${esc(w.phone)}</td><td><code>${esc(w.code)}</code></td><td>R${w.round}</td><td>${peso(w.prize)}</td><td><label><input type="checkbox" data-n="${w.n}" ${w.paid ? 'checked' : ''}> sent</label></td></tr>`).join('');
     } catch (e) { say(e.message); }
     if (key) timer = setTimeout(tick, 1500);
@@ -65,7 +76,7 @@ function testSpin() {
     if (!prizes.length) prizes.push(50);
     const two = $('#mode').value === 'two', stage = two && chosen ? 'prize' : two ? 'name' : 'classic';
     const w = stage === 'prize' ? chosen : pool[rnd(pool.length)];
-    const k = stage === 'prize' || $('#order').value === 'random' ? rnd(prizes.length) : given % prizes.length;
+    const k = stage === 'prize' || $('#order').value === 'random' ? rnd(prizes.length) : sorted(prizes.map((p, i) => i), (i) => prizes[i])[given % prizes.length];
     let face = pool;
     if (stage === 'prize') { face = prizes.map((p, i) => ({ id: 'p' + i, name: peso(p) })); while (face.length < 8) face = face.concat(face); }
     const secs = +$('#secs').value, style = $('#style').value;
@@ -90,10 +101,11 @@ $('#test').onchange = async () => {
 };
 function setTesting(on) {
     testing = on; wheel.reset(); chosen = null; given = 0;
-    for (const id of ['pick', 'who', 'open', 'save', 'savefx', 'share', 'reset', 'add']) $('#' + id).disabled = testing;
+    for (const id of ['pick', 'who', 'open', 'save', 'savefx', 'share', 'reset', 'restart', 'restore', 'add']) $('#' + id).disabled = testing;
     $('#spin').textContent = testing ? '🧪 TEST SPIN' : 'SPIN NOW';
     if (!testing) return tick();
     const names = ['Juan', 'Maria', 'Jose', 'Ana', 'Pedro', 'Liza', 'Ramon', 'Grace', 'Mark', 'Joy', 'Paolo', 'Cathy', 'Rico', 'Jen', 'Noel', 'Aira'];
+    $('#hud').innerHTML = '<span>🧪 TEST MODE</span>';
     pool = names.sort(() => rnd(3) - 1).slice(0, 8 + rnd(9)).map((n, i) => ({ id: 'x' + i, name: `${n} ${'ABCDGLMRST'[rnd(10)]}.` }));
     $('#info').textContent = `TEST MODE · ${pool.length} random names`;
     wheel({ names: pool, spin: null });
@@ -119,8 +131,17 @@ $('#tier').onclick = () => {
 };
 function percent() {
     const p = $('#prizes').value.split(/[\s,]+/).filter(Boolean).map(Number), t = p.reduce((a, x) => a + x, 0);
-    $('#pct').textContent = t ? p.map((x) => `${peso(x)} (${(x * 100 / t).toFixed(1)}%)`).join(' · ') : '';
+    const random = $('#order').value === 'random';
+    $('#pct').textContent = t ? (random ? 'Any order: ' : 'Draw order: ') + sorted(p, (x) => x).map((x, i) => `${random ? '' : `${i + 1}) `}${peso(x)} (${(x * 100 / t).toFixed(1)}%)`).join(' · ') : '';
 }
+const sorted = (list, value) => { const dir = { asc: 1, desc: -1 }[$('#order').value] || 0; return [...list].sort((a, b) => dir * (value(a) - value(b))); };
+$('#order').onchange = () => { percent(); if (!testing && S) act({ action: 'settings', secs: S.fx.secs, style: S.fx.style, countdown: S.fx.countdown, suspense: S.fx.suspense !== false, game: { order: $('#order').value } }); };
+function openTab(name) {
+    document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === name));
+    document.querySelectorAll('[data-page]').forEach((x) => { x.hidden = x.dataset.page !== name; });
+}
+document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => openTab(b.dataset.tab); });
+openTab('players');
 $('#prizes').oninput = percent;
 $('#pick').onclick = () => act({ action: 'pick' });
 $('#who').onchange = () => { const id = $('#who').value; $('#who').blur(); act({ action: 'assign', id }); };
@@ -134,7 +155,7 @@ const numbers = (id) => $(id).value.split(/[\s,]+/).filter(Boolean).map(Number);
 $('#rounds').oninput = () => { const n = numbers('#rounds').reduce((a, x) => a + x, 0); if (n > 0) $('#n').value = n; };
 $('#save').onclick = () => act({ action: 'prizes', rounds: numbers('#rounds'), total: +$('#total').value, prizes: $('#prizes').value.split(/[\s,]+/).filter(Boolean).map(Number) });
 $('#secs').oninput = () => { $('#secsv').textContent = $('#secs').value; };
-$('#savefx').onclick = () => act({ action: 'settings', secs: +$('#secs').value, style: $('#style').value, countdown: $('#cd').checked, suspense: $('#suspense').checked, game: { mode: $('#mode').value, order: $('#order').value, title: $('#title').value, theme: $('#theme').value, online: $('#online').checked, rewin: $('#rewin').checked } });
+$('#savefx').onclick = () => act({ action: 'settings', secs: +$('#secs').value, style: $('#style').value, countdown: $('#cd').checked, suspense: $('#suspense').checked, game: { mode: $('#mode').value, order: $('#order').value, title: $('#title').value, theme: $('#theme').value, online: $('#online').checked, rewin: $('#rewin').checked, sendcard: $('#sendcard').checked } });
 $('#add').onclick = async () => {
     const r = await act({ action: 'add', list: $('#names').value }); if (!r) return;
     say(`Added ${r.added} player(s).`);
@@ -157,6 +178,8 @@ $('#csv').onclick = () => {
     const rows = [['Name', 'GCash number', 'Referral code', 'Prize', 'Sent', 'Round']].concat(S.records.map((w) => [w.name, w.phone, w.code, w.prize, w.paid ? 'Yes' : 'No', w.round]));
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map((x, r) => x.map((v, c) => (r && (c === 1 || c === 2) && /^[0-9A-F]+$/.test(v) ? q(text(v), true) : q(v))).join(',')).join('\r\n')], { type: 'text/csv' })); a.download = 'winners.csv'; a.click();
 };
+$('#restart').onclick = () => { if (confirm('Restart? Babalik sa roleta ang lahat ng pangalan at mabubura ang listahan ng nanalo. I-download muna ang CSV kung kailangan.')) act({ action: 'restart' }); };
+$('#restore').onclick = () => { if (confirm('Ibalik ang huling naka-save na listahan bago ang restart o erase?')) { loaded = false; act({ action: 'restore' }); } };
 $('#reset').onclick = () => { if (prompt('Type RESET to erase all players and winners') === 'RESET') { loaded = false; act({ action: 'reset', confirm: 'RESET' }); } };
 tick();
 </script>
