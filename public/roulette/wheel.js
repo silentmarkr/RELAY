@@ -22,7 +22,7 @@ table{width:100%;border-collapse:collapse}td{padding:8px 6px;border-bottom:1px s
 #pop div{font:900 clamp(26px,8vw,60px) Orbitron,sans-serif;color:var(--g);text-shadow:0 0 30px #ffb400;animation:in .6s cubic-bezier(.2,1.8,.4,1);overflow-wrap:anywhere}
 #pop small{display:block;font-size:.4em;color:var(--c)}@keyframes in{from{transform:scale(.2);opacity:0}}
 [hidden]{display:none!important}
-#view{position:fixed;left:10px;bottom:10px;z-index:8}body{padding-bottom:80px}
+#view{position:fixed;left:10px;bottom:10px;z-index:8;display:flex;align-items:center;gap:8px;color:#fff;background:#0c0a26e6;border:1px solid #2ef2ff77;box-shadow:0 0 14px #2ef2ff33;letter-spacing:.08em;text-transform:uppercase}#view svg{width:18px;height:18px;fill:none;stroke:var(--c);stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}body{padding-bottom:80px}
 #hud{display:none;justify-content:center;flex-wrap:wrap;gap:8px;margin:8px 0}#hud span{padding:6px 14px;border-radius:30px;background:#050412cc;border:1px solid #2ef2ff55;font-weight:700}
 body:is(.playing,.pinned) :is(h1,#lang,#login,#msg,.hide-play,.panel,main>section:not(.stage)){display:none!important}
 body:is(.playing,.pinned) main{grid-template-columns:1fr!important;max-width:900px;min-height:calc(100vh - 90px);align-content:center}
@@ -108,9 +108,11 @@ function Wheel(canvas, result) {
     let seen = null, rot = 0, spinning = false, first = true, names = [], last = -1, flap = 0, hold = 0, won = null, focus = false, spot = 0;
     document.body.insertAdjacentHTML('beforeend', '<button id="snd" type="button"></button>');
     // stage view: only the wheel and the essentials. Automatic while spinning; this button keeps it on.
-    document.body.insertAdjacentHTML('beforeend', '<button id="view" type="button">📺</button>');
-    $('#view').setAttribute?.('aria-label', 'Stage view');
-    $('#view').onclick = () => { document.body.classList.toggle('pinned'); document.body.classList.remove('playing'); };
+    document.body.insertAdjacentHTML('beforeend', '<button id="view" type="button"></button>');
+    // corner arrows: outward = enter the full stage view, inward = leave it
+    const viewLabel = () => { const on = document.body.classList.contains?.('pinned'); $('#view').innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${on ? 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5' : 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5'}"/></svg>${on ? 'Exit' : 'Stage'}`; };
+    viewLabel();
+    $('#view').onclick = () => { document.body.classList.toggle('pinned'); document.body.classList.remove('playing'); viewLabel(); };
     let leave = 0;
     const soundLabel = () => { $('#snd').textContent = (muted ? '🔇 ' : '🔊 ') + T('Sound'); };
     soundLabel();

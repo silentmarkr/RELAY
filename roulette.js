@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const path = require('path');
 const STYLES = ['classic', 'crawl', 'fakeout', 'bounce'];
 const THEMES = ['newyear', 'christmas', 'fiesta'];
-const GAME = { mode: 'classic', order: 'fixed', theme: 'newyear', title: 'NEW YEAR GIVEAWAY', online: true, rewin: false, sendcard: true };
+const GAME = { mode: 'classic', order: 'fixed', theme: 'newyear', title: 'NEW YEAR GIVEAWAY', online: true, rewin: false, sendcard: true, sharednum: false };
 const AWAY_MS = 30000; // no signal from the player's open page for this long = offline
 // Rounds: s.rounds = winners per round, e.g. [5, 3, 2, 1]; empty = one round for all prizes.
 const roundList = (s) => (s.rounds.length ? s.rounds : [s.prizes.length]);
@@ -18,6 +18,9 @@ const roundNow = (s) => {
 // draw order: as typed, low to high, or high to low ("random" picks from the open slots at draw time)
 const sequence = (s) => { const dir = { asc: 1, desc: -1 }[s.game.order] || 0; return s.prizes.map((p, i) => i).sort((a, b) => dir * (s.prizes[a] - s.prizes[b])); };
 const openSlots = (s) => sequence(s).filter((i, at) => at < roundNow(s).end && !s.winners.some((w, n) => (w.slot ?? n) === i));
+// Public screens get the first name only; other words keep their first and last letter ("Juan D**a C**z"). Masked here so full names never leave the server.
+const mask = (name) => String(name).split(' ').map((word, i) => { const c = Array.from(word); return !i ? word : c.length < 3 ? c[0] + '*' : c[0] + '*'.repeat(c.length - 2) + c[c.length - 1]; }).join(' ');
+const shown = (e) => e.nick || mask(e.name); // players without a code name (manual or older) show the masked name
 const label = (p) => '₱' + p.toLocaleString('en-PH');
 const fresh = () => ({ spinner: '', fx: { secs: 12, style: 'random', countdown: true, suspense: true }, raffle: '1', total: 10000, prizes: [], rounds: [], codes: {}, game: { ...GAME }, entries: [], winners: [], open: false, spin: null, backups: [] });
 const phPhone = (v) => { const m = String(v || '').replace(/[\s()-]/g, '').match(/^(?:\+?63|0)(9\d{9})$/); return m ? '0' + m[1] : null; };
@@ -68,8 +71,8 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
     const view = (s) => ({
         game: s.game, rounds: s.rounds, round: (({ i, size, of, end }) => ({ n: i + 1, of, size, done: size - (end - s.winners.length) }))(roundNow(s)), online: s.entries.filter(online).length, face: s.game.mode === 'two' && eligible(s).some((e) => e.id === s.spinner) && openSlots(s).length ? prizeFace(s) : null,
         raffle: s.raffle, total: s.total, open: s.open && s.winners.length < s.prizes.length, nextPrize: s.game.order !== 'random' && s.game.mode === 'classic' ? s.prizes[openSlots(s)[0]] || 0 : 0,
-        fx: s.fx, spinner: eligible(s).filter((e) => e.id === s.spinner).map((e) => ({ id: e.id, name: e.name, online: !s.game.online || online(e) }))[0] || null, prizes: s.prizes, spin: s.spin, names: drawable(s).map((e) => ({ id: e.id, name: e.name })),
-        winners: s.winners.map((w) => ({ name: w.name, prize: w.prize, round: (w.round || 0) + 1 })), count: s.entries.length
+        fx: s.fx, spinner: eligible(s).filter((e) => e.id === s.spinner).map((e) => ({ id: e.id, name: shown(e), online: !s.game.online || online(e) }))[0] || null, prizes: s.prizes, spin: s.spin && { ...s.spin, name: s.spin.show || mask(s.spin.name), wheel: s.spin.wheel.map((x) => (String(x.id).startsWith('p') ? x : { id: x.id, name: shown(s.entries.find((e) => e.id === x.id) || x) })) }, names: drawable(s).map((e) => ({ id: e.id, name: shown(e) })),
+        winners: s.winners.map((w) => ({ name: shown(w), prize: w.prize, round: (w.round || 0) + 1 })), count: s.entries.length
     });
     const draw = (s, pick) => {
         const slots = openSlots(s);
@@ -88,7 +91,7 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         const slot = mine || (!two && s.game.order === 'random') ? slots[crypto.randomInt(slots.length)] : slots[0];
         const prize = s.prizes[slot];
         const face = mine ? prizeFace(s) : pool.map((e) => ({ id: e.id, name: e.name }));
-        s.spin = { pick: !!pick, id: hex(6), at: Date.now(), winnerId: mine ? 'p' + slot : w.id, name: w.name, prize: pick ? 0 : prize, // bago bawat spin: random ang tagal, dami ng ikot at pagbagal
+        s.spin = { pick: !!pick, id: hex(6), at: Date.now(), winnerId: mine ? 'p' + slot : w.id, name: w.name, show: shown(w), prize: pick ? 0 : prize, // bago bawat spin: random ang tagal, dami ng ikot at pagbagal
             secs: Math.max(5, s.fx.secs - 2 + crypto.randomInt(6)), turns: Math.max(4, Math.round(s.fx.secs * .9) - 3 + crypto.randomInt(8)),
             ease: (35 + crypto.randomInt(16)) / 10, countdown: s.fx.countdown,
             creep: s.fx.suspense === false ? 0 : 4 + crypto.randomInt(3), // slow crawl at the dividing line
@@ -98,7 +101,7 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         s.open = false;
         s.spinner = pick ? w.id : '';
         if (pick) return; // pipili lang ng mag-i-spin, walang premyong ibinibigay
-        s.winners.push({ entryId: w.id, name: w.name, phone: w.phone, prize, slot, round: roundNow(s).i, at: s.spin.at, paid: false });
+        s.winners.push({ entryId: w.id, name: w.name, nick: w.nick, phone: w.phone, prize, slot, round: roundNow(s).i, at: s.spin.at, paid: false });
         s.open = false;
     };
     const busy = (s) => { if (s.spin && Date.now() - s.spin.at < ((s.spin.secs || 7) + (s.spin.creep || 0) + (s.spin.countdown ? 3 : 0) + 2) * 1000) fail('The wheel is still spinning.'); };
@@ -121,11 +124,16 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         const mine = phone && s.entries.find((e) => e.phone === phone && e.id === s.codes[code]);
         if (mine) return { token: mine.token, id: mine.id, raffle: s.raffle };
         if (!Object.prototype.hasOwnProperty.call(s.codes, code) || s.codes[code]) fail('Invalid or already used invite code.');
-        if (name.length < 2 || name.length > 40) fail('Enter your name (2–40 characters).');
+        if (name.length > 60 || name.split(' ').length < 2) fail('Enter your full GCash name (first and last name).');
         if (!phone) fail('Enter a valid PH mobile number (09XXXXXXXXX).');
-        if (s.entries.some((e) => e.phone === phone)) fail('This number has already joined.');
+        if (!s.game.sharednum && s.entries.some((e) => e.phone === phone)) fail('This number has already joined.');
+        const nick = String(b.nick || '').replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, '').trim();
+        if (nick.length < 2 || nick.length > 16) fail('Enter a code name (2–16 characters).');
+        const private_ = name.toLowerCase().split(' ').slice(1).filter((x) => x.length > 2);
+        if (/\d{7}/.test(nick.replace(/\D/g, '')) || private_.some((x) => nick.toLowerCase().includes(x))) fail('Your code name must not contain your surname or number.');
+        if (s.entries.some((e) => shown(e).toLowerCase() === nick.toLowerCase())) fail('That code name is taken. Choose another.');
         if (b.consent !== true) fail('Your consent is required.');
-        const entry = { id: hex(6), token: hex(24), name, phone, at: Date.now() };
+        const entry = { id: hex(6), token: hex(24), name, nick, phone, at: Date.now() };
         s.entries.push(entry);
         s.codes[code] = entry.id;
         return { token: entry.token, id: entry.id, raffle: s.raffle };
@@ -151,7 +159,7 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
         const me = s.entries.find((e) => e.token === b.token);
         const all = me ? s.winners.filter((x) => x.entryId === me.id) : [];
         const w = all[all.length - 1];
-        return { win: w ? { name: w.name, prize: w.prize, at: w.at, round: (w.round || 0) + 1, list: all.map((x) => ({ round: (x.round || 0) + 1, prize: x.prize })), code: codeOf(s, me.id), phone: me.phone.slice(0, 4) + '•••' + me.phone.slice(-4) } : null };
+        return { win: w ? { name: w.name, nick: w.nick || '', prize: w.prize, at: w.at, round: (w.round || 0) + 1, list: all.map((x) => ({ round: (x.round || 0) + 1, prize: x.prize })), code: codeOf(s, me.id), phone: me.phone.slice(0, 4) + '•••' + me.phone.slice(-4) } : null };
     }, true);
 
     route('get', '/roulette/api/admin', [hostOnly], (s) => ({ ...view(s), entries: s.entries.map(({ token, ...e }) => e), records: s.winners.map((w, n) => ({ ...w, n, round: (w.round || 0) + 1, code: codeOf(s, w.entryId) })), codes: s.codes, backups: (s.backups || []).length }));
@@ -181,7 +189,7 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
             if (title.length < 2 || title.length > 40) fail('Title must be 2 to 40 characters.');
             if (g.mode !== s.game.mode) { busy(s); s.spinner = ''; s.open = false; }
             s.fx = { secs, style: b.style, countdown: !!b.countdown, suspense: b.suspense === undefined ? s.fx.suspense !== false : !!b.suspense };
-            s.game = { mode: g.mode, order: g.order, theme: g.theme, title, online: !!g.online, rewin: !!g.rewin, sendcard: !!g.sendcard };
+            s.game = { mode: g.mode, order: g.order, theme: g.theme, title, online: !!g.online, rewin: !!g.rewin, sendcard: !!g.sendcard, sharednum: !!g.sharednum };
         } else if (b.action === 'add') {
             // Host types the players in: one per line, "Name" or "Name, 09XXXXXXXXX" (number optional).
             const lines = String(b.list || '').split('\n').map((x) => x.trim()).filter(Boolean);
@@ -194,7 +202,7 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
                 const phone = tail ? phPhone(tail[1]) : '';
                 const why = name.length < 2 || name.length > 40 ? 'name must be 2–40 characters'
                     : phone === null ? 'wrong number'
-                    : phone && s.entries.some((e) => e.phone === phone) ? 'number already listed'
+                    : phone && !s.game.sharednum && s.entries.some((e) => e.phone === phone) ? 'number already listed'
                     : s.entries.some((e) => e.manual && e.name.toLowerCase() === name.toLowerCase()) ? 'name already listed'
                     : s.entries.length >= 1000 ? 'list is full' : '';
                 if (why) { skipped.push(`${line} (${why})`); continue; }
@@ -230,7 +238,7 @@ function register(app, { requireAdminKey, rateLimit, load, save }) {
             const old = (s.backups || []).pop();
             if (!old) fail('Nothing to restore.');
             // keep anyone added after the backup was made
-            const added = s.entries.filter((e) => !old.entries.some((o) => o.id === e.id || (e.phone && o.phone === e.phone) || (e.manual && o.manual && o.name.toLowerCase() === e.name.toLowerCase())));
+            const added = s.entries.filter((e) => !old.entries.some((o) => o.id === e.id || (e.phone && o.phone === e.phone && o.name.toLowerCase() === e.name.toLowerCase()) || (e.manual && o.manual && o.name.toLowerCase() === e.name.toLowerCase())));
             Object.assign(s, old, { entries: old.entries.concat(added), codes: { ...s.codes, ...old.codes }, spin: null, spinner: '', open: false });
         }
         else if (b.action === 'reset' && b.confirm === 'RESET') {

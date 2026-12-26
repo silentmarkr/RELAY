@@ -7,15 +7,28 @@
 <h1>🎆 NEW YEAR GIVEAWAY 🎆</h1><main>
 <section id="proof" hidden style="grid-column:1/-1;text-align:center;border-color:var(--g)"><img id="card" alt="Winner card" style="width:100%;max-width:360px;border-radius:14px"><br><button type="button" id="save" data-t="Save as image"></button><div data-t="Screenshot or save this card and send it to the host. You can also press and hold the picture."></div></section>
 <section class="stage"><div id="hud"></div><div class="wrap"><canvas id="c"></canvas></div><div id="res" aria-live="polite"></div><button class="big" id="spin" disabled>SPIN</button><div id="turn" role="status" style="color:var(--c);text-align:center;font-weight:700"></div><div id="info" class="hide-play"></div></section>
-<section><div id="rules" style="border:1px solid var(--g);border-radius:12px;padding:12px;margin-bottom:12px"></div><form id="f"><h3 data-t="Join"></h3><input id="code" data-p="Invite code" required><input id="name" data-p="Name" maxlength="40" required><input id="phone" placeholder="09XXXXXXXXX" inputmode="tel" required>
-<label><input type="checkbox" id="ok" required> <span data-t="I allow my name and number to be used for this raffle and for sending the GCash prize. Others will see my name."></span></label><button class="big" data-t="Join now"></button></form>
+<section><div id="rules" style="border:1px solid var(--g);border-radius:12px;padding:12px;margin-bottom:12px"></div><form id="f"><h3 data-t="Join"></h3><input id="code" data-p="Invite code" required><input id="name" data-p="Full name as in GCash" maxlength="60" autocomplete="name" required><input id="nick" data-p="Code name (shown on the wheel)" maxlength="16" autocomplete="off" required><div style="opacity:.75;font-size:15px" data-t="Everyone will see your code name, not your real name. Do not use your surname or number."></div><input id="phone" placeholder="09XXXXXXXXX" inputmode="tel" required>
+<label><input type="checkbox" id="ok" required> <span data-t="I allow my name and number to be used for this raffle and for sending the GCash prize. Others will see only my code name."></span></label><button class="big" data-t="Join now"></button></form>
 <p id="msg" role="status"></p><h3 data-t="Winners"></h3><table id="w"></table></section></main>
 <style>#win{width:min(94vw,420px);max-height:94vh;overflow:auto;padding:16px;border-radius:20px;border:2px solid var(--g);background:#0c0a26;color:#eef;text-align:center;box-shadow:0 0 50px #ffb40066}#win::backdrop{background:#03020ce6}#win img{width:auto;max-width:100%;max-height:52vh;border-radius:12px}#win button{width:100%;margin:6px 0}#win .alt{background:none;color:#cfd;border:1px solid #2ef2ff66;box-shadow:none}</style>
 <dialog id="win" aria-label="Winner card">
 <div id="wmain"><img id="wimg" alt="Winner card"><p id="wsend" data-t="The host is asking winners to send this card. Save it, then send it to the host only."></p><p data-t="This card has your referral code. Do not post it publicly."></p><button type="button" id="wshare" data-t="Send to host"></button><button type="button" id="wsave" data-t="Save as image"></button><button type="button" class="alt" id="wclose" data-t="Close"></button></div>
 <div id="wask" hidden><p data-t="You have not saved your card yet. Close anyway? You can still find it on this page."></p><button type="button" id="wback" data-t="Go back and save"></button><button type="button" class="alt" id="wyes" data-t="Close anyway"></button></div>
 </dialog>
+<style>#reg{width:min(94vw,440px);max-height:94vh;overflow:auto;padding:20px;border-radius:20px;border:1px solid var(--c);background:#0c0a26;color:#eef;box-shadow:0 0 50px #2ef2ff44}#reg::backdrop{background:#03020ce6}
+#reg h3{text-align:center}#reg dl{margin:10px 0;padding:12px 14px;border-radius:14px;background:#050412;border:1px solid #8c7bff66}#reg dt{font-size:13px;text-transform:uppercase;opacity:.65}#reg dd{margin:0 0 8px;font:700 21px Orbitron,system-ui;color:var(--g);overflow-wrap:anywhere}
+#reg ul{padding-left:20px;margin:10px 0}#reg li{margin-bottom:6px}#reg button{width:100%;margin:6px 0}#reg .alt{background:none;color:#cfd;border:1px solid #2ef2ff66;box-shadow:none}#rerr{color:var(--m);min-height:1.3em;font-weight:700}</style>
+<dialog id="reg" aria-labelledby="regh">
+<h3 id="regh" data-t="Check your details"></h3>
+<dl><dt data-t="Code name everyone will see"></dt><dd id="rnick"></dd><dt data-t="GCash account name"></dt><dd id="rname"></dd><dt data-t="GCash number"></dt><dd id="rphone"></dd></dl>
+<ul><li data-t="Use your real name exactly as registered in your GCash app."></li><li data-t="The prize is sent to this number. A wrong number or name can delay or lose your prize."></li><li data-t="Only your code name is shown on the wheel and winners list. Your real name is for the host."></li><li data-t="You cannot edit these after confirming."></li></ul>
+<label><span data-t="Type your GCash number again"></span><input id="phone2" inputmode="tel" autocomplete="off" placeholder="09XXXXXXXXX"></label>
+<label><input type="checkbox" id="sure"> <span data-t="I checked my GCash app. The name and number are correct."></span></label>
+<div id="rerr" role="alert"></div>
+<button type="button" class="big" id="ryes" data-t="Confirm and join"></button><button type="button" class="alt" id="rno" data-t="Go back and edit"></button>
+</dialog>
 <script>
+Object.assign(TL, { 'Code name (shown on the wheel)': 'Code name (lalabas sa roleta)', 'Code name everyone will see': 'Code name na makikita ng lahat', 'Everyone will see your code name, not your real name. Do not use your surname or number.': 'Code name mo ang makikita ng lahat, hindi ang totoong pangalan. Huwag gamitin ang apelyido o number mo.', 'Enter a code name (2–16 characters).': 'Maglagay ng code name (2–16 letra).', 'Your code name must not contain your surname or number.': 'Bawal ang apelyido o number sa code name.', 'That code name is taken. Choose another.': 'May gumagamit na ng code name na iyan. Pumili ng iba.', 'I allow my name and number to be used for this raffle and for sending the GCash prize. Others will see only my code name.': 'Pumapayag akong gamitin ang pangalan at number ko para sa raffle at pag-send ng GCash prize. Code name ko lang ang makikita ng iba.', 'Check your details': 'Suriin ang detalye mo', 'GCash account name': 'Pangalan sa GCash', 'GCash number': 'GCash number', 'Use your real name exactly as registered in your GCash app.': 'Gamitin ang totoong pangalan, kung paano ito naka-register sa GCash app mo.', 'The prize is sent to this number. A wrong number or name can delay or lose your prize.': 'Sa number na ito ipapadala ang premyo. Ang maling number o pangalan ay puwedeng magpaantala o magpawala ng premyo mo.', 'Only your code name is shown on the wheel and winners list. Your real name is for the host.': 'Code name lang ang lalabas sa roleta at listahan ng nanalo. Ang totoong pangalan ay para sa host.', 'You cannot edit these after confirming.': 'Hindi na ito mababago pagkatapos i-confirm.', 'Type your GCash number again': 'I-type ulit ang GCash number mo', 'I checked my GCash app. The name and number are correct.': 'Tiningnan ko sa GCash app ko. Tama ang pangalan at number.', 'Confirm and join': 'I-confirm at sumali', 'Go back and edit': 'Bumalik at itama', 'The numbers do not match.': 'Hindi magkapareho ang number.', 'Please check the box to confirm.': 'Lagyan ng check para makumpirma.', 'Enter your full GCash name (first and last name).': 'Ilagay ang buong pangalan sa GCash (pangalan at apelyido).', 'Full name as in GCash': 'Buong pangalan sa GCash' });
 Object.assign(TL, { 'The host is asking winners to send this card. Save it, then send it to the host only.': 'Hinihingi ng host na ipadala ang card. I-save, tapos sa host lang ipadala.', 'This card has your referral code. Do not post it publicly.': 'May referral code ang card. Huwag i-post sa publiko.', 'Send to host': 'Ipadala sa host', 'Close': 'Isara', 'You have not saved your card yet. Close anyway? You can still find it on this page.': 'Hindi mo pa nase-save ang card. Isara pa rin? Makikita mo pa rin ito sa page na ito.', 'Go back and save': 'Bumalik at i-save', 'Close anyway': 'Isara pa rin' });
 const spinW = Wheel($('#c'), $('#res'));
 let me = {}, S = null, note = '';
@@ -76,7 +89,7 @@ function card() {
     const text = (t, y, size, color) => { g.fillStyle = color; g.font = `900 ${size}px Orbitron,system-ui`; g.fillText(t, 540, y, 960); };
     text(S.game.title, 170, 62, '#fff'); text(T('🏆 WINNER!'), 320, 90, '#2ef2ff');
     if (S.round.of > 1) text(`${T('Round')} ${win.round}`, 390, 46, '#eef');
-    text(win.name, 480, 84, '#fff');
+    text(win.name, 480, 72, '#fff'); if (win.nick) text(`🎭 ${win.nick}`, 535, 40, '#aab');
     if (win.list.length > 1) text(`${T('Total')} ${peso(win.list.reduce((a, x) => a + x.prize, 0))} (${win.list.map((x) => `R${x.round} ${peso(x.prize)}`).join(', ')})`, 1220, 38, '#ffd24a'); text(peso(win.prize), 660, 150, '#ffd24a');
     text(T('Referral code'), 800, 40, '#2ef2ff'); text(win.code, 900, 80, '#fff');
     text(win.phone, 1030, 48, '#eef'); text(new Date(win.at).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }), 1130, 38, '#aab');
@@ -129,11 +142,28 @@ async function tick() {
     } catch (e) {}
     setTimeout(tick, 1500);
 }
-$('#f').onsubmit = async (e) => {
+const mobile = (v) => { const m = v.replace(/[\s()-]/g, '').match(/^(?:\+?63|0)(9\d{9})$/); return m ? '0' + m[1] : ''; };
+const full = () => $('#name').value.replace(/\s+/g, ' ').trim();
+$('#f').onsubmit = (e) => { // nothing is sent until the player confirms
     e.preventDefault();
-    const b = $('#f button'); b.disabled = true; // no double submit
-    const r = await post('/roulette/api/join', { code: $('#code').value.trim(), name: $('#name').value, phone: $('#phone').value, consent: $('#ok').checked });
-    b.disabled = false;
+    const name = full(), phone = mobile($('#phone').value);
+    if (name.split(' ').length < 2) return say('Enter your full GCash name (first and last name).');
+    if (!phone) return say('Enter a valid PH mobile number (09XXXXXXXXX).');
+    say('');
+    const nick = $('#nick').value.trim();
+    if (nick.length < 2) return say('Enter a code name (2–16 characters).');
+    $('#rnick').textContent = nick; $('#rname').textContent = name; $('#rphone').textContent = phone.replace(/(\d{4})(\d{3})(\d{4})/, '$1 $2 $3');
+    $('#phone2').value = ''; $('#sure').checked = false; $('#rerr').textContent = ''; $('#ryes').disabled = false;
+    $('#reg').showModal();
+};
+$('#rno').onclick = () => $('#reg').close();
+$('#ryes').onclick = async () => {
+    const wrong = mobile($('#phone2').value) !== mobile($('#phone').value) ? 'The numbers do not match.' : !$('#sure').checked ? 'Please check the box to confirm.' : '';
+    $('#rerr').textContent = wrong && T(wrong);
+    if (wrong) return;
+    $('#ryes').disabled = true; // no double submit
+    const r = await post('/roulette/api/join', { code: $('#code').value.trim(), name: full(), nick: $('#nick').value.trim(), phone: $('#phone').value, consent: $('#ok').checked });
+    $('#reg').close();
     say(r.success ? 'You are in! Wait for the spin.' : r.message);
     if (r.success) { me = { id: r.id, token: r.token, raffle: r.raffle }; try { localStorage.setItem('roulette', JSON.stringify(me)); } catch (x) {} ping(false); }
 };

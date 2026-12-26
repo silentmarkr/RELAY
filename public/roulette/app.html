@@ -23,7 +23,7 @@
 <label>Prizes (editable)<textarea id="prizes" rows="3" placeholder="5000, 2000, 1000, 1000, 1000"></textarea></label><button id="save">Save prizes</button><hr>
 <h3>2. Order of winners</h3><select id="order" aria-label="Order of winners"><option value="asc">⬆️ Low to high (biggest last)</option><option value="desc">⬇️ High to low (reverse, biggest first)</option><option value="fixed">📋 As typed in the list</option><option value="random">🎲 Random (surprise amount)</option></select><div class="hint">For the “names on the wheel” game. Saved as soon as you choose.</div><div id="pct" style="color:var(--c)"></div></section>
 <section data-page="settings"><h3>Game</h3><label>Game type<select id="mode"><option value="classic">Names on the wheel</option><option value="two">Spin a name, then that player spins the prize</option></select></label>
-<label><input id="online" type="checkbox" checked> Only online players can be drawn</label><br><label><input id="rewin" type="checkbox"> Winners can win again in a later round</label><br><label><input id="sendcard" type="checkbox" checked> Ask winners to send their winner card to me</label><hr>
+<label><input id="online" type="checkbox" checked> Only online players can be drawn</label><br><label><input id="rewin" type="checkbox"> Winners can win again in a later round</label><br><label><input id="sendcard" type="checkbox" checked> Ask winners to send their winner card to me</label><br><label><input id="sharednum" type="checkbox"> Allow one GCash number for more than one player (family)</label><div class="hint">⚠️ One person with several links could then join more than once. Save settings to apply.</div><hr>
 <h3>Spin and zoom</h3><label>Spin time: <b id="secsv">12</b> seconds<input id="secs" type="range" min="5" max="30" value="12"></label><label><input id="suspense" type="checkbox" checked> 🔍 Zoom and slow motion at the end</label><br><label><input id="cd" type="checkbox" checked> 3-2-1 countdown</label><br>
 <label>Stopping style (only when zoom is off)<select id="style"><option value="random">Random (surprise)</option><option value="classic">Classic</option><option value="crawl">Slow crawl</option><option value="fakeout">Fake stop</option><option value="bounce">Overshoot and return</option></select></label><hr>
 <h3>Look</h3><div class="row"><label>Title<input id="title" maxlength="40"></label><label>Theme<select id="theme"><option value="newyear">🎆 New Year</option><option value="christmas">🎄 Christmas</option><option value="fiesta">🎉 Fiesta</option></select></label></div><button class="big" id="savefx">Save settings</button></section>
@@ -51,8 +51,8 @@ async function tick() {
         if (testing) { timer = setTimeout(tick, 1500); return; }
         wheel(S);
         if (!wheel.busy()) $('#hud').innerHTML = [`Round ${S.round.n}/${S.round.of}`, `Winners ${S.records.length}/${S.prizes.length}`, S.nextPrize ? peso(S.nextPrize) : ''].filter(Boolean).map((x) => `<span>${x}</span>`).join('');
-        if (!loaded) { loaded = true; $('#total').value = S.total; $('#prizes').value = S.prizes.join(', '); $('#secs').value = $('#secsv').textContent = S.fx.secs; $('#style').value = S.fx.style; $('#cd').checked = S.fx.countdown; $('#suspense').checked = S.fx.suspense !== false; for (const k of ['mode', 'order', 'title', 'theme']) $('#' + k).value = S.game[k]; for (const k of ['online', 'rewin', 'sendcard']) $('#' + k).checked = S.game[k]; $('#rounds').value = S.rounds.join(', '); percent(); }
-        const list = '<option value="">— nobody —</option>' + S.names.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+        if (!loaded) { loaded = true; $('#total').value = S.total; $('#prizes').value = S.prizes.join(', '); $('#secs').value = $('#secsv').textContent = S.fx.secs; $('#style').value = S.fx.style; $('#cd').checked = S.fx.countdown; $('#suspense').checked = S.fx.suspense !== false; for (const k of ['mode', 'order', 'title', 'theme']) $('#' + k).value = S.game[k]; for (const k of ['online', 'rewin', 'sendcard', 'sharednum']) $('#' + k).checked = S.game[k]; $('#rounds').value = S.rounds.join(', '); percent(); }
+        const list = '<option value="">— nobody —</option>' + S.names.map((x) => `<option value="${x.id}">${esc(((e) => (e ? e.name + (e.nick ? ` (${e.nick})` : '') : x.name))(S.entries.find((e) => e.id === x.id)))}</option>`).join('');
         if (document.activeElement !== $('#who')) { if ($('#who').innerHTML !== list) $('#who').innerHTML = list; $('#who').value = S.spinner && !wheel.busy() ? S.spinner.id : ''; }
         const two = S.game.mode === 'two';
         $('#spin').textContent = !two ? 'SPIN NOW' : !S.spinner || wheel.busy() ? 'SPIN A NAME' : S.spinner.online ? `SPIN PRIZE for ${S.spinner.name}` : `SPIN A NAME (${S.spinner.name} is offline)`;
@@ -62,7 +62,7 @@ async function tick() {
         if ($('#manual').dataset.v !== rows) { $('#manual').innerHTML = rows; $('#manual').dataset.v = rows; }
         $('#codes').textContent = `${Object.values(S.codes).filter(Boolean).length}/${Object.keys(S.codes).length} links used`;
         $('#restore').disabled = !S.backups;
-        if (!wheel.busy()) $('#w').innerHTML = S.records.map((w) => `<tr><td>${esc(w.name)}</td><td>${esc(w.phone)}</td><td><code>${esc(w.code)}</code></td><td>R${w.round}</td><td>${peso(w.prize)}</td><td><label><input type="checkbox" data-n="${w.n}" ${w.paid ? 'checked' : ''}> sent</label></td></tr>`).join('');
+        if (!wheel.busy()) $('#w').innerHTML = S.records.map((w) => `<tr><td>${esc(w.name)}${w.nick ? `<br><small>🎭 ${esc(w.nick)}</small>` : ''}</td><td>${esc(w.phone)}</td><td><code>${esc(w.code)}</code></td><td>R${w.round}</td><td>${peso(w.prize)}</td><td><label><input type="checkbox" data-n="${w.n}" ${w.paid ? 'checked' : ''}> sent</label></td></tr>`).join('');
     } catch (e) { say(e.message); }
     if (key) timer = setTimeout(tick, 1500);
 }
@@ -155,7 +155,7 @@ const numbers = (id) => $(id).value.split(/[\s,]+/).filter(Boolean).map(Number);
 $('#rounds').oninput = () => { const n = numbers('#rounds').reduce((a, x) => a + x, 0); if (n > 0) $('#n').value = n; };
 $('#save').onclick = () => act({ action: 'prizes', rounds: numbers('#rounds'), total: +$('#total').value, prizes: $('#prizes').value.split(/[\s,]+/).filter(Boolean).map(Number) });
 $('#secs').oninput = () => { $('#secsv').textContent = $('#secs').value; };
-$('#savefx').onclick = () => act({ action: 'settings', secs: +$('#secs').value, style: $('#style').value, countdown: $('#cd').checked, suspense: $('#suspense').checked, game: { mode: $('#mode').value, order: $('#order').value, title: $('#title').value, theme: $('#theme').value, online: $('#online').checked, rewin: $('#rewin').checked, sendcard: $('#sendcard').checked } });
+$('#savefx').onclick = () => act({ action: 'settings', secs: +$('#secs').value, style: $('#style').value, countdown: $('#cd').checked, suspense: $('#suspense').checked, game: { mode: $('#mode').value, order: $('#order').value, title: $('#title').value, theme: $('#theme').value, online: $('#online').checked, rewin: $('#rewin').checked, sendcard: $('#sendcard').checked, sharednum: $('#sharednum').checked } });
 $('#add').onclick = async () => {
     const r = await act({ action: 'add', list: $('#names').value }); if (!r) return;
     say(`Added ${r.added} player(s).`);
