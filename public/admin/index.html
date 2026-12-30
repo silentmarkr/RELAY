@@ -2832,9 +2832,32 @@ async function refreshPasskeyLoginButton() {
     const r = await fetch('/relay/admin/api/passkey/status');
     const j = await r.json();
     btn.style.display = j && j.enrolled ? 'block' : 'none';
+    if (j && j.enrolled) autoPasskeyLogin();
   } catch (e) { /* offline: leave hidden */ }
 }
-async function passkeyLogin() {
+function isMobileDevice() {
+  if (navigator.userAgentData && navigator.userAgentData.mobile) return true;
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) return true;
+  return /Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1; // iPadOS
+}
+// Sa mobile na may naka-activate na fingerprint: ilabas agad ang scanner pagbukas ng page.
+let passkeyAutoTried = false;
+async function autoPasskeyLogin() {
+  if (passkeyAutoTried || adminKey || !isMobileDevice()) return;
+  if (document.visibilityState !== 'visible') {
+    document.addEventListener('visibilitychange', autoPasskeyLogin, { once: true });
+    return;
+  }
+  passkeyAutoTried = true;
+  try {
+    if (!(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())) return;
+  } catch (e) { return; }
+  if (!adminKey && !document.getElementById('adminKeyInput').value) passkeyLogin(true);
+}
+let passkeyBusy = false;
+async function passkeyLogin(auto) {
+  if (passkeyBusy) return;
+  passkeyBusy = true;
   const err = document.getElementById('loginError');
   err.innerText = '';
   try {
@@ -2854,7 +2877,9 @@ async function passkeyLogin() {
     document.getElementById('adminKeyInput').value = j.token;
     login();
   } catch (e) {
-    err.innerText = e && e.name === 'NotAllowedError' ? 'Fingerprint cancelled. Use the admin key or try again.' : ((e && e.message) || 'Fingerprint login failed.');
+    err.innerText = e && e.name === 'NotAllowedError' ? (auto === true ? 'Tap "Sign in with fingerprint" or use the admin key.' : 'Fingerprint cancelled. Use the admin key or try again.') : ((e && e.message) || 'Fingerprint login failed.');
+  } finally {
+    passkeyBusy = false;
   }
 }
 async function passkeyRegister() {
