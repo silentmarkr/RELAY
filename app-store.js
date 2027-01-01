@@ -15,6 +15,19 @@ const GUIDE = [
     ['15', 'Android 15 pataas', ['Sundin ang mga hakbang ng Android 8–12.', 'Samsung: kung hinarang ng Auto Blocker, pumunta sa Settings › Security and privacy › Auto Blocker, i-off sandali, i-install, tapos i-on ulit.', 'Kung sinabing "unverified developer": kailangan ang advanced flow ng Android (sa Developer options), may restart at 24 oras na paghihintay. Huwag itong gawin dahil lang inutusan ka ng tumawag o nag-chat na hindi mo kilala.']]
 ];
 
+const T = (tl, en) => `<span class="tl">${tl}</span><span class="en">${en}</span>`;
+const GUIDE_EN = [
+    ['Open Settings › Security.', 'Turn on "Unknown sources".', 'Open the downloaded APK and tap Install.', 'Afterwards, turn "Unknown sources" off again.'],
+    ['Open the downloaded APK.', 'If blocked, tap Settings and turn on "Allow from this source" for the app you used.', 'Go back and tap Install.', 'Afterwards, turn "Allow from this source" off again.'],
+    ['Follow the Android 8–12 steps.', 'If a feature needs Accessibility or Notification access and it is greyed out: Settings › Apps › choose the app › ⋮ › "Allow restricted settings".', 'Do this only if you really need that feature.', 'Samsung (Android 14): if Auto Blocker blocks it, go to Settings › Security and privacy › Auto Blocker, turn it off briefly, install, then turn it back on.'],
+    ['Follow the Android 8–12 steps.', 'Samsung: if Auto Blocker blocks it, go to Settings › Security and privacy › Auto Blocker, turn it off briefly, install, then turn it back on.', 'If it says "unverified developer": Android\'s advanced flow is required (in Developer options), with a restart and a 24-hour wait. Never do this just because an unknown caller or chat told you to.']
+];
+const HELP_EN = [
+    ['"App not installed"', 'Check that you have enough storage and download the APK again. If you have an older version from another source, ask us before uninstalling, because your data will be erased.'],
+    ['"There was a problem parsing the package"', 'The download may be incomplete or your Android version too old. Download the file again.'],
+    ['Cannot open the downloaded file', 'Open the Files or Downloads app and tap the APK there.']
+];
+
 const HELP = [
     ['"App not installed"', 'Tingnan kung may sapat na storage at i-download ulit ang APK. Kung may lumang bersyon na galing sa ibang source, magtanong muna sa amin bago mag-uninstall dahil mabubura ang data.'],
     ['"There was a problem parsing the package"', 'Maaaring hindi buo ang download o luma ang Android ng phone. I-download ulit ang file.'],
@@ -23,70 +36,58 @@ const HELP = [
 
 function page(apps) {
     const main = apps.find((a) => a.id === 'omniposnative') || apps[0];
-    const hero = main ? `<section class="hero"><p>Tampok na app</p><h2>${esc(main.label)}</h2><p>Bersyon ${esc(main.versionName)} · ${size(main.size)}</p><a class="get" href="/relay/get/${encodeURIComponent(main.id)}/download">I-download</a></section>` : '';
-    const fresh = (t) => Date.now() - (Number(t) || Date.parse(t)) < 14 * 864e5;
-    const cards = apps.map((a) => `<article class="app" data-name="${esc(a.label.toLowerCase())}">
-<div class="row"><div class="ic" style="--h:${hue(a.id)}">${esc(a.label.charAt(0).toUpperCase())}</div>
-<div class="info"><h3>${esc(a.label)}${fresh(a.uploadedAt) ? ' <span class="new">Bago</span>' : ''}</h3><p>Bersyon ${esc(a.versionName)} · ${size(a.size)}</p></div>
-<a class="get" href="/relay/get/${encodeURIComponent(a.id)}/download">I-download</a></div>
-<details><summary>Tungkol sa app</summary>
-<p class="notes">${esc(a.notes || 'Walang release notes.')}</p>
-<p>In-update: ${esc(date(a.uploadedAt))}${a.downloads ? ` · ${a.downloads} download` : ''}</p>
-<p>SHA-256 (pang-check ng file):<br><code>${esc(a.sha256)}</code></p>
-<button type="button" class="mini" data-copy="${esc(a.sha256)}">Kopyahin ang SHA-256</button> <button type="button" class="mini" data-share="/relay/get/${encodeURIComponent(a.id)}">I-share ang link</button></details></article>`).join('');
-    const tabs = GUIDE.map(([k, t]) => `<button type="button" role="tab" data-k="${k}">${t}</button>`).join('');
-    const panels = GUIDE.map(([k, t, s]) => `<section data-p="${k}"><h3>${t}</h3><ol>${s.map((x) => `<li>${esc(x)}</li>`).join('')}</ol></section>`).join('');
-    return `<!doctype html><html lang="fil"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>App Store — Mga app namin</title>
-<style>
-:root{color-scheme:light dark;--bg:#f6f8f7;--card:#fff;--ink:#14211c;--mute:#586861;--line:#dde5e1;--go:#08704f;--on:#fff;--warn:#fff3d6}
-@media(prefers-color-scheme:dark){:root{--bg:#0e1513;--card:#17211e;--ink:#e8f1ed;--mute:#9bada5;--line:#2a3833;--go:#48d3a0;--on:#062317;--warn:#352b10}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,Roboto,sans-serif}
-main{max-width:720px;margin:auto;padding:20px 16px 48px}h1{font-size:2rem;line-height:1.15;margin:8px 0}h2{margin:36px 0 10px}h3{margin:0;font-size:1.02rem}p{color:var(--mute);margin:6px 0}
-a{color:var(--go)}input{width:100%;padding:13px 18px;margin:12px 0;border:1px solid var(--line);border-radius:99px;background:var(--card);color:var(--ink);font:inherit}
-.app{padding:14px 0;border-bottom:1px solid var(--line)}.row{display:flex;gap:12px;align-items:center}.info{flex:1;min-width:0}.info p{margin:0;font-size:.85rem}
-.ic{width:58px;height:58px;flex:none;border-radius:15px;display:grid;place-items:center;font-size:1.6rem;font-weight:700;color:#fff;background:hsl(var(--h) 55% 36%)}
-.get{background:var(--go);color:var(--on);padding:9px 16px;border-radius:99px;font-weight:600;text-decoration:none}
-details{font-size:.85rem;margin-top:8px}summary{cursor:pointer;color:var(--go)}.notes{white-space:pre-wrap}code{word-break:break-all}
-.tabs{display:flex;flex-wrap:wrap;gap:8px}.tabs button{font:inherit;padding:8px 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
-.tabs button[aria-selected=true]{background:var(--go);color:var(--on);border-color:var(--go)}
-.box{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:12px}.warn{background:var(--warn)}.warn p{color:var(--ink)}li{margin:8px 0}
-.js section[data-p]{display:none}.js section[data-p].on{display:block}:focus-visible{outline:3px solid var(--go);outline-offset:2px}
-.hero{background:linear-gradient(135deg,#0b3d30,#08704f);color:#fff;border-radius:20px;padding:22px;margin-top:14px}.hero h2{margin:2px 0;font-size:1.7rem}.hero p{color:#d5efe5}.hero .get{display:inline-block;margin-top:10px;background:#fff;color:#08704f}
-.new{font-size:.7rem;padding:2px 8px;border-radius:99px;background:var(--warn)}.mini{font:inherit;padding:8px 12px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
-[data-p] li{cursor:pointer}[data-p] li.done{text-decoration:line-through;color:var(--mute)}
-</style></head><body><main>
-<h1>Mga app namin</h1><p><a href="/">‹ Homepage</a></p>
-<p>Direktang download mula sa amin. <a href="#gabay">Paano mag-install?</a></p>
-${hero}
-<input id="q" type="search" placeholder="Maghanap ng app" aria-label="Maghanap ng app">
-<div id="list">${cards || '<p>Wala pang app na puwedeng i-download.</p>'}</div>
-<p id="none" hidden>Walang app na tumugma. Subukan ang ibang pangalan.</p>
-<h2 id="gabay">Paano mag-install</h2>
-<p>Piliin ang Android version mo (Settings › About phone).</p>
-<div class="tabs" role="tablist">${tabs}</div><div class="box">${panels}</div>
-<p id="prog" aria-live="polite"></p>
-<div class="box warn"><h3>Kapag hinarang ng Play Protect</h3>
-<ol><li>Pindutin ang "More details", tapos "Install anyway" kung mayroon.</li>
-<li>Kung wala: Play Store › profile icon › Play Protect › gear icon › i-off sandali ang "Scan apps with Play Protect".</li>
-<li>I-install ang app, tapos <b>i-on ulit agad</b> ang Play Protect.</li></ol>
-<p>Gawin lang ito para sa APK na galing mismo sa page na ito. Kung nagdududa ka, huwag ituloy at magtanong muna sa amin.</p></div>
-<div class="box"><h3>Sa mga susunod na update</h3><p>I-install lang sa ibabaw ng lumang app. Huwag i-uninstall para hindi mabura ang data. Karaniwang mas kaunti na ang tanong, pero puwede pa ring mag-scan ang Play Protect.</p></div>
-<h2>May problema sa install?</h2>${HELP.map(([q, a]) => `<details class="box"><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('')}
-</main><script>
-document.documentElement.classList.add('js');
-var B=[].slice.call(document.querySelectorAll('[data-k]'));
-function show(k){B.forEach(function(b){b.setAttribute('aria-selected',b.dataset.k===k)});document.querySelectorAll('[data-p]').forEach(function(p){p.classList.toggle('on',p.dataset.p===k)});count()}
-function count(){var p=document.querySelector('[data-p].on');document.getElementById('prog').textContent=p.querySelectorAll('li.done').length+' sa '+p.querySelectorAll('li').length+' hakbang ang tapos. Pindutin ang hakbang para markahan.'}
-B.forEach(function(b){b.onclick=function(){show(b.dataset.k)}});show('8');
-function pick(v){if(v)show(v>=15?'15':v>=13?'13':v>=8?'8':'5')}
-var ua=navigator.userAgentData;
-if(ua&&ua.platform==='Android'&&ua.getHighEntropyValues)ua.getHighEntropyValues(['platformVersion']).then(function(h){pick(parseInt(h.platformVersion,10))}).catch(function(){});
-document.getElementById('q').oninput=function(){var q=this.value.toLowerCase();document.querySelectorAll('.app').forEach(function(a){a.hidden=a.dataset.name.indexOf(q)<0});document.getElementById('none').hidden=!document.querySelector('.app')||!!document.querySelector('.app:not([hidden])')};
-document.querySelectorAll('[data-p] li').forEach(function(li){li.tabIndex=0;li.onclick=function(){li.classList.toggle('done');count()};li.onkeydown=function(e){if(e.key==='Enter'){li.click()}}});
-function copy(b,t){var old=b.textContent;function say(m){b.textContent=m;setTimeout(function(){b.textContent=old},1800)}
-if(navigator.clipboard)navigator.clipboard.writeText(t).then(function(){say('Nakopya')},function(){say('Hindi nakopya')});else say('Hindi nakopya')}
-document.querySelectorAll('[data-copy]').forEach(function(b){b.onclick=function(){copy(b,b.dataset.copy)}});
-document.querySelectorAll('[data-share]').forEach(function(b){b.onclick=function(){var u=location.origin+b.dataset.share;if(navigator.share)navigator.share({url:u}).catch(function(){});else copy(b,u)}});
+    const btns = (a) => `<div class="act" data-pkg="${esc(a.packageName)}" data-code="${Number(a.versionCode) || 0}" data-url="/relay/get/${encodeURIComponent(a.id)}/download"><a class="btn go" href="/relay/get/${encodeURIComponent(a.id)}/download">Download</a><button type="button" class="btn alt un" hidden>Uninstall</button></div>`;
+    const ic = (a) => `<div class="ic" style="--h:${hue(a.id)}">${esc(a.label.charAt(0).toUpperCase())}</div>`;
+    const cards = apps.map((a) => `<article class="app" data-name="${esc(a.label.toLowerCase())}"><div class="row">${ic(a)}<div><h3>${esc(a.label)}${Date.now() - (Number(a.uploadedAt) || Date.parse(a.uploadedAt)) < 14 * 864e5 ? ` <small class="new">${T('Bago', 'New')}</small>` : ''}</h3><p>Version ${esc(a.versionName)}, ${size(a.size)}</p></div></div>${btns(a)}
+<details><summary>${T('Tungkol sa app', 'About this app')}</summary><p class="notes">${a.notes ? esc(a.notes) : T('Walang release notes.', 'No release notes.')}</p><p>${T('In-update noong', 'Updated')} ${esc(date(a.uploadedAt))}${a.downloads ? `, ${a.downloads} download` : ''}</p><p>SHA-256: <code>${esc(a.sha256)}</code></p><button type="button" class="btn alt" data-copy="${esc(a.sha256)}">${T('Kopyahin ang SHA-256', 'Copy SHA-256')}</button> <button type="button" class="btn alt" data-share="/relay/get/${encodeURIComponent(a.id)}">${T('I-share ang link', 'Share link')}</button></details></article>`).join('');
+    const guide = GUIDE.map(([k, t, s], i) => `<details data-k="${k}"><summary>${t.replace('pataas', T('pataas', 'and up'))}</summary><ol>${s.map((x, j) => `<li>${T(esc(x), esc(GUIDE_EN[i][j]))}</li>`).join('')}</ol></details>`).join('');
+    return `<!doctype html><html lang="fil"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>App Store</title><style>
+:root{color-scheme:light;--bg:#f4f7fb;--surface:#fff;--ink:#0b1b34;--muted:#566884;--rule:#d3dce9;--brand:#2563d0;--tag:#ffc93c}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#08111e;--surface:#0e1c2f;--ink:#f0f5fc;--muted:#9fb1cb;--rule:#22344d;--brand:#7fb0ff}}
+*{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,Roboto,sans-serif}
+.w{max-width:1000px;margin:auto;padding:0 18px}header{background:#0b1b34;color:#fff;padding:18px 0 34px}header a{color:#b9c9e2}
+h1{font-size:clamp(32px,7vw,52px);line-height:1.05;letter-spacing:-.04em;margin:18px 0 10px}header p{color:#b9c9e2;margin:0 0 20px}
+.feat{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;border-top:1px solid #ffffff2a;padding-top:20px}
+nav{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--rule);padding:10px 0}
+input{width:100%;font:inherit;padding:11px 14px;border-radius:8px;border:1px solid var(--rule);background:var(--surface);color:var(--ink)}
+.chips{display:flex;gap:18px;margin-top:8px}.chips button{font:inherit;background:0;border:0;border-bottom:3px solid transparent;color:var(--muted);padding:4px 0}.chips button[aria-pressed=true]{color:var(--ink);border-color:var(--tag);font-weight:700}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;padding-top:18px}
+.app{background:var(--surface);border:1px solid var(--rule);border-radius:14px;padding:16px;transition:border-color .2s}.app:hover{border-color:var(--brand)}
+.row{display:flex;gap:12px;align-items:center}.row h3{margin:0}.row p{margin:0;font-size:14px;color:var(--muted)}
+.ic{width:56px;height:56px;flex:none;border-radius:15px;display:grid;place-items:center;font-size:24px;font-weight:800;color:#fff;background:hsl(var(--h) 60% 40%)}
+.act{display:flex;gap:8px;margin:12px 0 8px}.btn{font:inherit;font-weight:750;min-height:44px;padding:9px 20px;border-radius:8px;border:0;background:var(--tag);color:#0b1b34;text-decoration:none;cursor:pointer}.alt{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--rule)}
+details{font-size:14px;margin:6px 0}summary{cursor:pointer;color:var(--brand)}.notes{white-space:pre-wrap}code{word-break:break-all}
+:focus-visible{outline:3px solid var(--brand);outline-offset:2px}h2{margin-top:36px}.new{font-size:12px;background:var(--tag);color:#0b1b34;border-radius:99px;padding:2px 8px}li{cursor:pointer}li.done{text-decoration:line-through;color:var(--muted)}header .alt{color:#fff;box-shadow:inset 0 0 0 1.5px #ffffff66}.top{display:flex;justify-content:space-between;align-items:center}#lg{display:flex;gap:6px;align-items:center;font:inherit;font-size:13px;background:0;color:#fff;border:1px solid #ffffff55;border-radius:8px;padding:6px 10px}html[lang=fil] .en,html[lang=en] .tl{display:none}footer{padding:24px 0 48px;color:var(--muted)}
+</style></head><body><header><div class="w"><div class="top"><a href="/">‹ Homepage</a><button type="button" id="lg"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg><b></b></button></div><h1>${T('Mga app namin', 'Our apps')}</h1><p id="sum">${T(`${apps.length} app, direkta mula sa amin.`, `${apps.length} apps, straight from us.`)}</p>
+${main ? `<div class="feat"><div class="row">${ic(main)}<div><h3>${esc(main.label)}</h3><span>Version ${esc(main.versionName)}</span></div></div>${btns(main)}</div>` : ''}</div></header>
+<nav><div class="w"><input id="q" type="search" placeholder="Maghanap ng app" aria-label="Maghanap ng app"><div class="chips" id="chips" hidden><button data-f="" aria-pressed="true">${T('Lahat', 'All')}</button><button data-f="in">Installed</button><button data-f="up">${T('May update', 'Updates')}</button></div></div></nav>
+<main class="w"><div class="grid">${cards || `<p>${T('Wala pang app na puwedeng i-download.', 'No apps to download yet.')}</p>`}</div><p id="none" hidden>${T('Walang app na tumugma.', 'No matching app.')}</p>
+<h2>${T('Paano mag-install', 'How to install')}</h2>${guide}<h3>Play Protect</h3><ol><li>${T('Pindutin ang "More details", tapos "Install anyway" kung mayroon.', 'Tap "More details", then "Install anyway" if shown.')}</li><li>${T('Kung wala: Play Store › profile icon › Play Protect › gear icon › i-off sandali ang "Scan apps with Play Protect".', 'If not: Play Store › profile icon › Play Protect › gear icon › turn off "Scan apps with Play Protect" briefly.')}</li><li>${T('I-install ang app, tapos i-on ulit agad ang Play Protect.', 'Install the app, then turn Play Protect back on right away.')}</li></ol><p>${T('Gawin lang ito sa APK na galing sa page na ito. Kung nagdududa ka, huwag ituloy at magtanong muna sa amin.', 'Only do this for APKs from this page. If in doubt, stop and ask us first.')}</p>
+<h2>${T('May problema?', 'Having trouble?')}</h2>${HELP.map(([q, a], i) => `<details><summary>${T(esc(q), esc(HELP_EN[i][0]))}</summary><p>${T(esc(a), esc(HELP_EN[i][1]))}</p></details>`).join('')}</main><footer class="w">${T('I-install ang update sa ibabaw ng lumang app. Huwag i-uninstall para hindi mabura ang data.', 'Install updates over the old app. Do not uninstall, or your data will be erased.')}</footer>
+<script>
+var S=window.Store,f='',q=document.getElementById('q'),L='fil';
+try{L=localStorage.getItem('lang')||'fil'}catch(e){}
+function setLang(l){L=l;try{localStorage.setItem('lang',l)}catch(e){}var en=l==='en',b=document.getElementById('lg');document.documentElement.lang=l;
+b.querySelector('b').textContent=en?'EN':'TL';b.setAttribute('aria-label',en?'Change language':'Palitan ang wika');q.placeholder=en?'Search apps':'Mag-search ng app';q.setAttribute('aria-label',q.placeholder);if(S&&S.lang)S.lang(l);paint()}
+function all(s){return [].slice.call(document.querySelectorAll(s))}
+function paint(){if(!S)return;var up={},n=0;all('.act').forEach(function(d){var p=d.dataset.pkg,v=p?Number(S.version(p)):-1,go=d.querySelector('.go'),old=v>=0&&v<Number(d.dataset.code);
+go.textContent=v<0?'Install':old?'Update':'Open';d.querySelector('.un').hidden=v<0;d.querySelector('.un').onclick=function(){S.uninstall(p)};
+go.onclick=function(e){e.preventDefault();if(v>=0&&!old)S.open(p);else S.install(d.dataset.url)};
+var c=d.closest('.app');if(c){c.dataset.in=v>=0?1:'';c.dataset.up=old?1:'';if(old&&!up[p]){up[p]=1;n++}}});
+document.getElementById('chips').hidden=false;sum(n);filter()}
+function sum(n){var en=L==='en';document.getElementById('sum').textContent=n?(en?n+(n>1?' apps have':' app has')+' a new update.':n+' app ang may bagong update.'):(en?'All installed apps are up to date.':'Updated lahat ng naka-install na app.')}
+function filter(){var t=q.value.toLowerCase(),n=0;all('.app').forEach(function(a){a.hidden=a.dataset.name.indexOf(t)<0||(f&&!a.dataset[f]);if(!a.hidden)n++});document.getElementById('none').hidden=n>0}
+q.oninput=filter;
+document.getElementById('lg').onclick=function(){setLang(L==='en'?'fil':'en')};
+all('[data-f]').forEach(function(b){b.onclick=function(){f=b.dataset.f;all('[data-f]').forEach(function(x){x.setAttribute('aria-pressed',x===b)});filter()}});
+all('li').forEach(function(li){li.tabIndex=0;li.onclick=function(){li.classList.toggle('done')};li.onkeydown=function(e){if(e.key==='Enter')li.click()}});
+function copy(b,t){function say(tl,en){var old=b.innerHTML;if(b.dataset.busy)return;b.dataset.busy=1;b.textContent=L==='en'?en:tl;setTimeout(function(){b.innerHTML=old;delete b.dataset.busy},1800)}
+if(navigator.clipboard)navigator.clipboard.writeText(t).then(function(){say('Nakopya','Copied')},function(){say('Hindi nakopya','Not copied')});else say('Hindi nakopya','Not copied')}
+all('[data-copy]').forEach(function(b){b.onclick=function(){copy(b,b.dataset.copy)}});
+all('[data-share]').forEach(function(b){b.onclick=function(){var u=location.origin+b.dataset.share;if(navigator.share)navigator.share({url:u}).catch(function(){});else copy(b,u)}});
+function osv(v){var d=document.querySelector('[data-k="'+(v>=15?15:v>=13?13:v>=8?8:5)+'"]');if(v&&d)d.open=true}
+var ua=navigator.userAgentData;if(ua&&ua.platform==='Android'&&ua.getHighEntropyValues)ua.getHighEntropyValues(['platformVersion']).then(function(h){osv(parseInt(h.platformVersion,10))}).catch(function(){});
+setLang(L);
 </script></body></html>`;
 }
 
@@ -97,7 +98,7 @@ function register(app, d) {
             const hide = new Set(String(process.env.APP_STORE_HIDE || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean));
             const apps = Object.keys(defs)
                 .filter((id) => meta[id] && !hide.has(id) && d.isAllowed(id, defs[id], locks))
-                .map((id) => ({ ...meta[id], id, label: String(defs[id].label || id), downloads: (dls[id] && dls[id].total) || 0 }))
+                .map((id) => ({ ...meta[id], id, label: String(defs[id].label || id), packageName: defs[id].packageName || '', downloads: (dls[id] && dls[id].total) || 0 }))
                 .sort((a, b) => a.label.localeCompare(b.label));
             res.set('Cache-Control', 'no-store').type('html').send(page(apps));
         } catch (err) {
