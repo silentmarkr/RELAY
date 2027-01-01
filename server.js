@@ -11119,6 +11119,11 @@ h1{font-size:1.35rem;margin:.2rem 0 .6rem}.ver{color:#9aabc9;font-size:.9rem;mar
 details{text-align:left;margin-top:12px;color:#9aabc9;font-size:.8rem}.mono{font-family:ui-monospace,Menlo,Consolas,monospace;word-break:break-all}.none{color:#ffc857}</style></head>
 <body><main class="card"><h1>📲 ${appShareEsc(def.label)}</h1>${body}</main></body></html>`;
 }
+// ===== PUBLIC APP STORE: <RELAY>/apps (tingnan ang app-store.js) =====
+require('./app-store').register(app, {
+    rateLimit, loadAppDefs, loadAppUpdateMeta, loadAppDownloadLocks, loadAppDownloads,
+    isAllowed: appPublicDownloadAllowed
+});
 app.get('/relay/get/:app', rateLimit('public-app-update-download', 60, 60 * 60 * 1000), async (req, res) => {
     try {
         const id = String(req.params.app || '').toLowerCase();

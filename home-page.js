@@ -473,7 +473,7 @@ html.js .shot:not(.ready) .shot-media{animation:sk 1.5s linear infinite}
   <div>
     <h1>Run your whole store from one simple app.</h1>
     <p class="lead">OmniPOS helps Philippine retail and food businesses sell faster, keep track of stock, understand their numbers and manage their team. It runs on your own Android phone or tablet.</p>
-    <div class="cta"><a class="btn" href="/pricing">See pricing</a><a class="btn ghost" href="/pricing#downloads">Download the app</a></div>
+    <div class="cta"><a class="btn" href="/pricing">See pricing</a><a class="btn ghost" href="/pricing#downloads">Download the app</a><a class="btn ghost" href="/apps">App Store</a></div>
     <ul class="chips" aria-label="Highlights"><li>Android phone &amp; tablet</li><li>Keeps selling even offline</li><li>Tagalog &amp; English AI assistant</li><li>Multi-branch</li></ul>
   </div>
   <div>
@@ -559,7 +559,7 @@ ${shots.length ? `<section id="gallery" class="tab" role="tabpanel"><div class="
 </div></section>
 </main>
 
-<footer><div class="wrap"><span>© ${year} ${esc(name)}. All rights reserved.</span><nav aria-label="Footer"><a href="/">Home</a><a href="/pricing">Pricing</a><a href="${esc(terms)}">Terms</a><a href="${esc(privacy)}">Privacy</a><a href="${esc(refund)}">Refund policy</a></nav></div></footer>
+<footer><div class="wrap"><span>© ${year} ${esc(name)}. All rights reserved.</span><nav aria-label="Footer"><a href="/">Home</a><a href="/apps">App Store</a><a href="/pricing">Pricing</a><a href="${esc(terms)}">Terms</a><a href="${esc(privacy)}">Privacy</a><a href="${esc(refund)}">Refund policy</a></nav></div></footer>
 ${shots.length ? `<div class="lb${shots.length < 2 ? ' one' : ''}" id="lb" role="dialog" aria-modal="true" aria-label="App tour viewer"><div class="bar"><span class="ct" aria-live="polite"></span><button type="button" class="zo" aria-label="Zoom out">−</button><button type="button" class="zr" aria-label="Fit to screen">100%</button><button type="button" class="zi" aria-label="Zoom in">+</button><button type="button" class="pl" aria-pressed="false" aria-label="Start slideshow"><span class="i1"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="currentColor"/></svg></span><span class="i2"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14M16 5v14" stroke-width="3"/></svg></span></button><button type="button" class="fs" aria-label="Full screen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button><button type="button" class="x" aria-label="Close">✕</button></div><div class="stage"><div class="zm"><img alt="" draggable="false"></div><div class="spin" aria-hidden="true"></div><button type="button" class="pv" aria-label="Previous screen">‹</button><button type="button" class="nx" aria-label="Next screen">›</button></div><div class="foot"><div class="cap"></div><a class="orig" target="_blank" rel="noopener">Open original ↗</a><div class="det"></div><div class="keys" aria-hidden="true">← → browse · + − 0 zoom · P play · F full screen · Esc close</div></div><div class="film" role="group" aria-label="All screens"></div><div class="pbar" aria-hidden="true"><i></i></div></div>` : ''}
 <script>(function(){
 function hashId(){try{return decodeURIComponent(location.hash.slice(1))}catch(e){return ''}}
@@ -1041,7 +1041,7 @@ function register(app, opts = {}) {
     app.get('/sitemap.xml', lim, async (req, res) => {
         try {
             const base = baseOf(req);
-            const urls = ['/', '/pricing', '/terms', '/privacy', '/refund'];
+            const urls = ['/', '/apps', '/pricing', '/terms', '/privacy', '/refund'];
             let shots = [];
             try { shots = (await dbShots(loadGallery)).concat(listScreenshots()).slice(0, MAX_SHOTS); } catch (e) { shots = []; }
             // Google image sitemap: the homepage gallery images, so they can show up in image search.
